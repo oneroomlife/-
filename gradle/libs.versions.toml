@@ -35,10 +35,18 @@ kotlinxCoroutinesTest = "1.10.2"
 # 水印相机：CameraX 生命周期感知相机 + ExifInterface 图片方向处理
 camerax = "1.6.1"
 exifinterface = "1.4.1"
-# Spine 3.8.99 骨骼动画（碧蓝航线 SD 小人） + libgdx 后端
-# 注意：碧蓝航线 sd/ 资源是 Spine 3.8.99 二进制格式，必须用 3.8 runtime，4.x 不兼容
+# Spine 骨骼动画（碧蓝航线 SD 小人 / 动态皮肤） + libgdx 后端
+#
+# 两套运行时并存（游戏 2026-12 客户端开始下发 Spine 4.3.23 资源）：
+# - spine-libgdx 3.8.99.1：老资源（3.7/3.8 二进制）
+# - spine4-libgdx-4.3.5（app/libs，已把包名重定位成 spine4.*）：新资源（4.x）
+# Spine 运行时不跨大版本兼容，单一版本必然废掉另一半资源，因此必须并存。
 spineLibgdx = "3.8.99.1"
-libgdx = "1.13.5"
+#
+# libgdx 升到 1.14.2 的原因：spine-libgdx 4.3.5 的 Animation.setTimelines 依赖
+# com.badlogic.gdx.utils.LongSet（1.13.5 还没有这个类），否则解析 4.x 骨骼时
+# 直接 NoClassDefFoundError。1.14.2 与 3.8 运行时、Live2D 链路的 API 仍二进制兼容。
+libgdx = "1.14.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

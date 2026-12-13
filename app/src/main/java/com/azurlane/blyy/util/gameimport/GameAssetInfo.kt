@@ -119,10 +119,18 @@ data class BundleProbeResult(
     /** 不可导入时的原因（面向用户） */
     val reason: String? = null
 ) {
+    /**
+     * 是否值得进入提取流程。
+     *
+     * 带上 [reason] 判定：探测阶段已经知道「骨骼版本太新 / 缺图集 / 只是预制体」时
+     * 直接拦下，用户不用等一次注定失败的解包（4K 图集解一遍要好几秒）。
+     */
     val importable: Boolean
-        get() = format == GameBundleFormat.LIVE2D ||
-            format == GameBundleFormat.SPINE ||
-            format == GameBundleFormat.TEXTURE
+        get() = reason == null && (
+            format == GameBundleFormat.LIVE2D ||
+                format == GameBundleFormat.SPINE ||
+                format == GameBundleFormat.TEXTURE
+            )
 }
 
 /**

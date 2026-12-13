@@ -160,6 +160,32 @@ fun SpineSdView(
      */
     onContentAspect: ((Float) -> Unit)? = null
 ) {
+    // ── 版本分派 ─────────────────────────────────────────────────────────────
+    // 游戏 2026-12 客户端开始下发 Spine 4.3.23 的 SD 小人 / 动态皮肤，而内置的
+    // spine-libgdx 3.8.99 读不了 4.x（反之亦然）。两套运行时靠包名重定位共存：
+    // 4.x 走 [Spine4SdView]，3.7/3.8 继续走本文件这套成熟实现，老资源零影响。
+    val spineMajor = remember(dirPath, assetName) { skeletonMajorVersionOf(dirPath, assetName) }
+    if (spineMajor != null && spineMajor >= 4) {
+        Spine4SdView(
+            dirPath = dirPath,
+            assetName = assetName,
+            modifier = modifier,
+            scaleMultiplier = scaleMultiplier,
+            touchEnabled = touchEnabled,
+            onTap = onTap,
+            onDragStart = onDragStart,
+            onDrag = onDrag,
+            onDragEnd = onDragEnd,
+            panZoomEnabled = panZoomEnabled,
+            resetSignal = resetSignal,
+            contentAlpha = contentAlpha,
+            targetFrameRate = targetFrameRate,
+            renderingEnabled = renderingEnabled,
+            onContentAspect = onContentAspect
+        )
+        return
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
 
     // 保存上次资源路径，用于检测变化触发热重载（替代旧的 key() 重建方案）
@@ -479,6 +505,9 @@ private class SpineSdGlSurfaceView(
         // 不用 RENDERMODE_CONTINUOUSLY —— 那会让 GL 线程无条件跟随刷新率空转，
         // 悬浮窗常驻桌面 / 熄屏时都是纯耗电。
         renderMode = RENDERMODE_WHEN_DIRTY
+        // 暂停时保留 EGL 上下文：切到别的应用（尤其是全屏游戏）再回来时，
+        // 不重建上下文就不会重新解包/上传纹理，避免「回来先黑一下再亮起来」的闪烁
+        preserveEGLContextOnPause = true
 
         // 触摸处理：区分点击、快速拖动与长按拖动。
         // GLSurfaceView 设置 OnTouchListener 后会消费整个触摸序列，
@@ -816,8 +845,14 @@ private class SpineRenderer(
         "breath", "breathing"
     )
 
-    /** 碧蓝航线 SD 小人的拖拽动画名（长按拖动时循环播放） */
-    private val dragAnimationNames = setOf("tuozhuai", "drag", "move", "pick", "hold")
+    /**
+     * 碧蓝航线 SD 小人的拖拽动画名（长按拖动时循环播放）。
+     *
+     * 取自共享规则 [SpineAnimationPolicy.DRAG_NAMES]：**不含 `move`**。
+     * `move` / `walk` 带根位移，拖动时循环会让角色一直往一个方向走，
+     * 松手回到 idle 时又瞬移回原位 —— 用户看到的就是「一拖就闪/一跳」。
+     */
+    private val dragAnimationNames = SpineAnimationPolicy.DRAG_NAMES
 
     /**
      * **绝不能当待机循环**的动画名（死亡/受击/破坏）。
@@ -961,12 +996,16 @@ private class SpineRenderer(
         if (pageNames.isEmpty()) return false
         var semi = 0
         var premul = 0
+        var bledGutter = 0
+        var sampled = 0
         pageNames.forEach { pageName ->
             val imageFile = atlasFile.parent().child(pageName)
             if (!imageFile.exists()) return@forEach
             val sample = runCatching { samplePremultiplied(imageFile) }.getOrNull() ?: return@forEach
             semi += sample.first
             premul += sample.second
+            bledGutter += sample.third
+            sampled++
         }
         if (semi <= 0) return false
         val ratio = premul.toFloat() / semi
@@ -975,8 +1014,21 @@ private class SpineRenderer(
             TAG,
             "预乘判定: 半透明=$semi 满足RGB<=A=$premul 比例=${
                 String.format(java.util.Locale.US, "%.3f", ratio)
-            } → pma=$premultiplied"
+            } → pma=$premultiplied；已扩散 gutter=$bledGutter 页=$sampled"
         )
+        // 直通 alpha 下，图集里「全透明且 RGB=0」的 gutter 会被线性过滤插值进轮廓，
+        // 渲染出来就是部件边缘的一圈黑边。导入管线（SPINE >= 5）落盘时会做边缘颜色
+        // 扩散把 gutter 染成邻居色，这类产物不会再命中这里；命中的是旧版本产物，
+        // 提示用户重新导入即可。
+        if (!premultiplied && bledGutter == 0 && semi > 0) {
+            Log.w(
+                TAG,
+                "图集页未做边缘颜色扩散（gutter 全黑）：缩放/过滤时可能出现部件黑边，" +
+                    "重新导入该资源（管线 v5）即可修复"
+            )
+        } else if (!premultiplied) {
+            Log.i(TAG, "图集页已做边缘颜色扩散（非预乘 alpha + 干净的 gutter）")
+        }
         return premultiplied
     }
 
@@ -986,17 +1038,23 @@ private class SpineRenderer(
      * 不用 `Texture.textureData`：贴图上传后 data 往往已释放（返回 null），
      * 判定会静默失败。直接读盘上的 PNG 最可靠，且只在加载时执行一次。
      */
-    private fun samplePremultiplied(imageFile: FileHandle): Pair<Int, Int> {
+    /**
+     * @return (半透明像素数, 其中 RGB<=A 的像素数, 全透明但 RGB 明显非黑的像素数)
+     *   第三项用来判断图集是否做过**边缘颜色扩散**（alpha bleed）：扩散过的图集
+     *   在 gutter 里存的是邻居颜色而不是纯黑，线性过滤不会拖出黑边。
+     */
+    private fun samplePremultiplied(imageFile: FileHandle): Triple<Int, Int, Int> {
         val pixmap = runCatching { com.badlogic.gdx.graphics.Pixmap(imageFile) }.getOrNull()
-            ?: return 0 to 0
+            ?: return Triple(0, 0, 0)
         return try {
             val width = pixmap.width
             val height = pixmap.height
-            if (width <= 0 || height <= 0) return 0 to 0
+            if (width <= 0 || height <= 0) return Triple(0, 0, 0)
             val stepX = maxOf(1, width / 128)
             val stepY = maxOf(1, height / 128)
             var semi = 0
             var premul = 0
+            var bled = 0
             var y = 0
             while (y < height) {
                 var x = 0
@@ -1009,12 +1067,17 @@ private class SpineRenderer(
                         val g = (rgba ushr 16) and 0xFF
                         val b = (rgba ushr 8) and 0xFF
                         if (r <= a && g <= a && b <= a) premul++
+                    } else if (a < 8) {
+                        val r = (rgba ushr 24) and 0xFF
+                        val g = (rgba ushr 16) and 0xFF
+                        val b = (rgba ushr 8) and 0xFF
+                        if (r > 4 || g > 4 || b > 4) bled++
                     }
                     x += stepX
                 }
                 y += stepY
             }
-            semi to premul
+            Triple(semi, premul, bled)
         } finally {
             pixmap.dispose()
         }
@@ -1035,16 +1098,21 @@ private class SpineRenderer(
      * 5. 创建 PolygonSpriteBatch，默认播放随机 idle 循环
      */
     private fun loadAsset() {
-        // 释放旧资源（热重载场景）：atlas 持有 GL 纹理，batch 持有 GPU 顶点缓冲区
-        atlas?.dispose()
-        batch?.dispose()
-        skeleton = null
-        animState = null
-        renderer = null
-        batch = null
-        atlas = null
+        // 【不能先释放再加载】旧实现开头就 atlas?.dispose() + skeleton = null，
+        // 而 loadAsset 在 GL 线程执行一次可能要几十~上百毫秒（解 .skel、建纹理、
+        // 采样待机边界）。这段时间里 onDrawFrame 看到 skeleton == null 只会清屏，
+        // Surface 就是全透明 —— 用户看到的是「切皮肤时闪一下白/黑」。
+        // 现在改成：先把新资源完整建好，再原子替换 + 释放旧资源（见下方 swap），
+        // 失败时直接抛，旧资源原封不动（连「切坏了变空白」都不会发生）。
         isPlayingAction = false
         isDragging = false
+
+        // 旧资源快照：加载成功前一律不释放，失败时原样回滚（见 catch）
+        val previousAtlas = atlas
+        val previousBatch = batch
+        val previousSkeleton = skeleton
+        val previousState = animState
+        val previousRenderer = renderer
 
         try {
             val skelFile: FileHandle = Gdx.files.absolute("$currentDirPath/$currentAssetName.skel")
@@ -1064,7 +1132,9 @@ private class SpineRenderer(
             }
 
             val newAtlas = TextureAtlas(atlasFile)
-            atlas = newAtlas
+            // 注意：这里**刻意先不写 atlas 字段**。新 atlas 建好、骨骼图集都还是局部变量；
+            // 全部成功后才在末尾一次性换上（原子替换），中途任何一步抛异常都不会让渲染器
+            // 看到「skeleton 有值但 atlas 已废」的半成品状态（那会画出空纹理 → 闪）。
             val loader = AtlasAttachmentLoader(newAtlas)
             val skelReader = SkeletonBinary(loader).apply { scale = 1f }
             val skeletonData = skelReader.readSkeletonData(skelFile)
@@ -1074,12 +1144,12 @@ private class SpineRenderer(
             // 实际引用的 attachment。这里额外核一遍「加载后每个 slot 的 attachment
             // 是否都绑到了真实 region」，因为空 region 会让部件整块消失，
             // 表现为「部分缺失」而不是报错。
-            skeleton = Skeleton(skeletonData).apply {
+            val newSkeleton = Skeleton(skeletonData).apply {
                 setToSetupPose()
                 updateWorldTransform()
             }
             val missingRegions = mutableListOf<String>()
-            skeleton!!.slots.forEach { slot ->
+            newSkeleton.slots.forEach { slot ->
                 val attachment = slot.attachment ?: return@forEach
                 val path = when (attachment) {
                     is com.esotericsoftware.spine.attachments.RegionAttachment -> attachment.path
@@ -1237,7 +1307,17 @@ private class SpineRenderer(
                 Log.i(TAG, "Started idle animation: $initialIdle")
             }
 
-            // 【混合模式】碧蓝贴图是预乘 alpha（实测 98.8%+ 的半透明像素满足 RGB<=A）。
+            // 【混合模式】约定：**非预乘（直通）alpha**。
+            //
+            // 实测（`banerwei_4` 4096² 页，抽样 512×512）：半透明像素里只有 88.8%
+            // 满足 RGB<=A，低于预乘贴图应有的 ~100%；同时全透明 gutter 的 RGB 全是 0
+            // ——这是直通 alpha 的典型特征（预乘贴图的透明像素本来就是 0，但半透明像素
+            // 必然满足 RGB<=A）。所以默认按直通渲染：`(SRC_ALPHA, ONE_MINUS_SRC_ALPHA)`，
+            // 与导入管线（SPINE >= 5）的落盘约定一致。
+            //
+            // 直通 alpha 的副作用是「gutter 全黑 → 线性过滤时黑边」，这一点由导入侧的
+            // 边缘颜色扩散（[com.azurlane.blyy.util.unity.AlphaBleed]）解决，**不要**
+            // 靠把混合模式改成预乘来躲：那会让所有半透明部件（纱/翅膀/发梢）一起变暗。
             //
             // 关键：混合模式**只能**通过 SkeletonRenderer.premultipliedAlpha 设置。
             // SkeletonRenderer.draw() 每帧都会执行
@@ -1245,14 +1325,12 @@ private class SpineRenderer(
             // 也就是对自己 batch 的混合函数有完全控制权：
             //   - premultipliedAlpha = false → (SRC_ALPHA, ONE_MINUS_SRC_ALPHA)
             //   - premultipliedAlpha = true  → (ONE, ONE_MINUS_SRC_ALPHA)
-            // 此前只在 loadAsset 里对 batch 调用一次 setBlendFunction(ONE, ...)，
-            // 该设置被首帧 draw 立刻覆盖回 (SRC_ALPHA, ...)，预乘贴图被二次乘 alpha，
-            // 半透明部位（云 / 纱 / 翅膀 / 发梢）糊成灰黑硬块，视觉上就是
-            // 「部件缺失 / 拼接错位 / 边缘发白」——本次修复的核心之一。
+            // 只对 batch 调一次 setBlendFunction 是无效的：首帧 draw 会立刻覆盖回去，
+            // 于是「贴图约定」与「实际混合」不一致，半透明部位糊成灰黑硬块。
             //
             // 另外 premultipliedAlpha=true 时 SkeletonRenderer 还会把顶点色的 RGB
             // 预乘 alpha（multiplier = alpha），这正是 pma 图集要求的顶点语义，
-            // 单靠 batch 混合函数无法复现。
+            // 单靠 batch 混合函数无法复现 —— 所以判定结果必须同时喂给 renderer。
             val premultiplied = atlasUsesPremultipliedAlpha(atlasFile, newAtlas)
             renderer = SkeletonRenderer().apply {
                 premultipliedAlpha = premultiplied
@@ -1267,10 +1345,32 @@ private class SpineRenderer(
                     )
                 }
             }
+            // ── 原子替换完成：到这里新资源已经全部就绪，才释放旧资源 ──────────────
+            // 顺序很关键：先让新 skeleton/atlas/renderer/batch 全部就位，再 dispose 旧 atlas。
+            // 旧实现开头就 dispose，加载期间（几十~上百 ms）onDrawFrame 只清屏 → 闪白/闪黑。
+            if (previousAtlas != null && previousAtlas !== newAtlas) {
+                runCatching { previousAtlas.dispose() }
+            }
+            if (previousBatch != null && previousBatch !== batch) {
+                runCatching { previousBatch.dispose() }
+            }
             lastTimeNs = System.nanoTime()
         } catch (e: Exception) {
-            loadFailed = true
-            Log.e(TAG, "Failed to load Spine asset=$currentAssetName", e)
+            // 回滚：新资源没建成就把旧资源放回去，绝不留「skeleton 有值、atlas 已废」
+            // 或「skeleton 为 null」的空白状态 —— 否则切皮肤失败会变成一片空白/闪烁。
+            val recovered = previousSkeleton != null
+            if (recovered) {
+                skeleton = previousSkeleton
+                animState = previousState
+                renderer = previousRenderer
+                batch = previousBatch
+                atlas = previousAtlas
+                loadFailed = false
+                Log.e(TAG, "Failed to load Spine asset=$currentAssetName，已回滚到上一个资源", e)
+            } else {
+                loadFailed = true
+                Log.e(TAG, "Failed to load Spine asset=$currentAssetName", e)
+            }
         }
     }
 
@@ -1852,7 +1952,7 @@ private class SpineRenderer(
  *
  * 如果未来 libgdx 内部调用更多 Graphics 方法导致崩溃，在此补全对应实现即可。
  */
-private class StubGraphics(private val density: Float) : AbstractGraphics() {
+internal class StubGraphics(private val density: Float) : AbstractGraphics() {
     @Volatile private var viewW: Int = 1
     @Volatile private var viewH: Int = 1
 
@@ -1947,7 +2047,7 @@ private class StubGraphics(private val density: Float) : AbstractGraphics() {
  * - [postRunnable] 直接同步执行（GL 线程已就绪，无需排队）
  * - 其余方法返回合理默认值，libgdx 内部不会调用
  */
-private class StubApplication : com.badlogic.gdx.Application {
+internal class StubApplication : com.badlogic.gdx.Application {
     private val lifecycleListeners = java.util.Collections.synchronizedList(mutableListOf<com.badlogic.gdx.LifecycleListener>())
 
     override fun getGraphics(): com.badlogic.gdx.Graphics = Gdx.graphics

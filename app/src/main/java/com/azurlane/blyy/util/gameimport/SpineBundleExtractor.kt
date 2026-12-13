@@ -124,6 +124,14 @@ class SpineBundleExtractor @Inject constructor(
             var maxW = 0
             var maxH = 0
             var primaryVersion: String? = null
+            /**
+             * 运行时读不了的骨骼（版本过新 / 头部无法识别）。
+             *
+             * 单独收集而不是立刻抛：多骨骼包（如 `zhaohe_4_res` 里同时有
+             * `zhaohe_4.skel` 与 `zhaohe_4_hx.skel`）只要有一套能用就该导入成功，
+             * 把另一套跳过去即可；只有**一套都用不了**才整体失败。
+             */
+            val unsupported = mutableListOf<String>()
 
             skeletons.forEachIndexed { index, skelAsset ->
                 val base = skelAsset.name.substringBeforeLast('.')
@@ -166,14 +174,24 @@ class SpineBundleExtractor @Inject constructor(
                     )
                 }
 
-                val version = SpineBinaryHeader.readVersion(skelAsset.bytes)
-                if (version == null) {
-                    throw IOException("骨骼 $base 头部解析失败（文本资源字节可能已损坏）")
+                // 版本必须判准：碧蓝 2026-12 客户端已把新资源升级到 Spine 4.3.x，
+                // 内置的 3.8 运行时既读不了它，也不该把原因说成「文件已损坏」。
+                val header = SpineBinaryHeader.read(skelAsset.bytes)
+                if (header == null) {
+                    unsupported += "$base（无法识别的骨骼格式）"
+                    Log.w(TAG, "骨骼 $base 头部无法识别，跳过（size=${skelAsset.bytes.size}）")
+                    return@forEachIndexed
+                }
+                val version = header.version
+                if (!SpineBinaryHeader.isSupportedByRuntime(header)) {
+                    unsupported += "$base（Spine ${version ?: "未知版本"}）"
+                    Log.w(
+                        TAG,
+                        "骨骼 $base 版本 ${version ?: "未知"}（${header.format}）超出运行时支持范围，跳过"
+                    )
+                    return@forEachIndexed
                 }
                 if (primaryVersion == null) primaryVersion = version
-                if (!SpineBinaryHeader.isSupportedByRuntime(version)) {
-                    Log.w(TAG, "骨骼 $base 版本 $version 可能不被 libgdx Spine 3.8 运行时支持")
-                }
 
                 File(outputDir, "$base.skel").writeBytes(skelAsset.bytes)
                 File(outputDir, "$base.atlas").writeText(atlasText, Charsets.UTF_8)
@@ -228,6 +246,19 @@ class SpineBundleExtractor @Inject constructor(
                 }
                 writtenSkeletons += base
                 skeletonMetas += SpineSkeletonMeta(name = base, version = version, pages = pageNames)
+            }
+
+            if (writtenSkeletons.isEmpty()) {
+                // 全部骨骼都用不了：这里必须说清「为什么」。
+                // 游戏客户端升级到 Spine 4.x 之后，重新下载的资源包就会变成 4.x，
+                // 用户重试多少次都一样 —— 提示要把「不是资源损坏、不用重下」讲明白，
+                // 否则用户只会反复重新下载。
+                throw IOException(
+                    SpineImportMessages.unsupportedBones(
+                        unsupported = unsupported,
+                        versions = skeletons.mapNotNull { SpineBinaryHeader.readVersion(it.bytes) }
+                    )
+                )
             }
 
             val primary = pickPrimary(id, skeletonMetas.map { it.name })
@@ -345,3 +376,41 @@ internal object SpineRotationAudit {
     }
 }
 
+/**
+ * 面向用户的骨骼版本提示（纯函数，便于单测）。
+ *
+ * 2026-12 起，碧蓝航线的新客户端把**新下载/更新**的 SD 小人与动态皮肤换成了
+ * Spine 4.3.23 骨骼（实测 `char/22`、`char/2B`、`spinepainting/zhaohe_4_res`）。
+ * App 现已内置两套运行时（3.8.99 与重定位到 `spine4.*` 的 4.3.5），4.0~4.3 可导入；
+ * 这条提示只在**两套都读不了**时出现（更老的 3.6、未来的 4.4+、以及 JSON 骨骼）。
+ *
+ * 旧文案写的是「文本资源字节可能已损坏」，把用户引向「重新下载资源」这条
+ * 永远走不通的路。这里改成第一句给结论、第二句给处置建议，并按 UI 的
+ * `maxLines = 2` 组织顺序。
+ */
+internal object SpineImportMessages {
+
+    fun unsupportedBones(unsupported: List<String>, versions: List<String>): String {
+        val highest = versions.maxByOrNull { majorOf(it) }
+        val versionHint = highest?.let { "Spine $it" } ?: "Spine 4.x"
+        val detail = unsupported.joinToString("、").ifEmpty { "（无可用骨骼）" }
+        // 读不出版本号时不能断言「资源完好」——也可能是真的损坏了，
+        // 这时给「确认完整性 / 重新下载」的中性建议
+        val suffix = when {
+            highest == null -> "；请确认资源完整性或重新下载"
+            isNewerThanRuntime(highest) -> "；资源完好，无需重新下载"
+            else -> "；请重新下载该资源"
+        }
+        return "$versionHint 超出内置运行时支持范围（3.7/3.8、4.0~4.3）$suffix · $detail"
+    }
+
+    private fun majorOf(version: String?): Int =
+        version?.substringBefore('.')?.toIntOrNull() ?: 4
+
+    /** 版本比内置运行时更新（4.4+ / 5.x / 3.9+）→ 重下也没用 */
+    private fun isNewerThanRuntime(version: String): Boolean {
+        val major = version.substringBefore('.').toIntOrNull() ?: return false
+        val minor = version.substringAfter('.', "").substringBefore('.').toIntOrNull() ?: 0
+        return major > 4 || (major == 4 && minor > 3) || (major == 3 && minor > 8)
+    }
+}

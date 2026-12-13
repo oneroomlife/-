@@ -723,3 +723,159 @@ JVM 单测（`app/src/test/java/com/azurlane/blyy/util/unity/`）：
   带上邻居颜色；两份真实立绘（`dashan_3_rw_tex` 2047×1931、`changshehao_n_tex` 2016×1504）
   整图无可见接缝。
 
+## 14. 动态皮肤 / SD 小人「导入失败」的真相：Spine 4.3.23（2026-12-13）
+
+### 14.1 现象
+
+导入页对 `buleisite_T` / `kuangsan_2` / `zhaohe_4` 等资源报：
+
+```
+失败  骨骼 zhaohe_4 头部解析失败（文本资源字节可能已损坏）
+```
+
+资源本身完全没有损坏 —— 这条文案是**错的**，而且把用户引向「重新下载」这条
+永远走不通的路（下载回来还是同一个格式）。
+
+### 14.2 实测根因
+
+从设备 `/sdcard/Android/data/com.bilibili.azurlane/files/AssetBundles/` 抽出真机
+资源包，直接看 `.skel` 头部：
+
+```
+spinepainting/zhaohe_4_res  zhaohe_4.skel  3441146B
+    e0 51 3c fc b5 1f 4e d6 | 07 | "4.3.23" | …
+char/22                     22.skel         132765B
+    73 9f 7c 20 c8 9f 88 ab | 07 | "4.3.23" | …
+
+（对照）resource/test 里的旧包         07 | "3.8.99"
+    1c | "GD4r7G7aImBhy+wmxgw5MKb3s/w" | 07 | "3.8.99" | …
+```
+
+两条结论：
+
+1. 游戏 2026-12 客户端把**新下载/更新**的 SD 小人与动态皮肤换成了 **Spine 4.3.23**；
+   没更新的旧包仍是 3.8.99（所以只有部分资源失败）。
+2. Spine 4.x 把头部 hash 从「长度前缀 + base64 文本」改成了 **8 字节原始值**。
+   旧解析器按长度前缀去读，读到的长度是 224 / 10463 这种荒谬值 → 返回 null →
+   报「头部解析失败」。
+
+Spine 运行时**不跨大版本兼容**，这一点做了对照实验（JVM + 官方 jar）：
+
+| 运行时 | 读 4.3.23 数据 | 读 3.8.99 数据 |
+| --- | --- | --- |
+| spine-libgdx 3.8.99.1（当前内置） | 头部就崩（旧实现直接返回 null） | ✅ |
+| spine-libgdx 4.3.5 | ✅（结构解析到动画段；需 libgdx ≥ 带 `LongSet` 的版本） | ❌ 动画段崩 |
+
+也就是说：**不能简单升级运行时**（会把现有 3.8 资源全废掉），也不能靠重新下载解决。
+
+### 14.3 本轮改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `SpineBinaryHeader`（`AssetMeta.kt`） | 支持三种头部布局：3.8 字符串 hash、4.x 8 字节原始 hash、JSON（`"spine":"4.3.23"`）；另加「前 40 字节内找版本号」兜底，避免后续版本再加字段时又误报损坏 |
+| `BundleProbe` | 探测阶段就判定版本；全部骨骼都不受支持时 `importable=false` + 可读原因，用户不必等一次注定失败的解包 |
+| `SpineBundleExtractor` | 逐骨骼判版本：**多骨骼包只跳过不支持的那套**，剩下的照常导入；全部不可用才失败，且文案改成「版本超出支持范围」+「资源完好，无需重新下载」 |
+| `SpineImportMessages` | 文案抽成纯函数（按 UI `maxLines=2` 排序：结论在前、明细在后），有单测锁住「不许再出现『损坏』字样」 |
+
+失败不再有副作用：提取仍在暂存目录进行，失败即丢弃，不会动到已导入的旧版本。
+
+### 14.4 双运行时落地（已实现）
+
+两个版本互相读不了对方的数据，因此**两套运行时并存**：
+
+| 资源版本 | 运行时 | 说明 |
+| --- | --- | --- |
+| 3.7 / 3.8 | `spine-libgdx 3.8.99.1` | 原有实现，零改动 |
+| 4.0 ~ 4.3 | `spine4-libgdx-4.3.5.jar`（包名重定位到 `spine4.*`） | 新增渲染路径 |
+
+落地细节：
+
+1. **重定位**（`tools/spine4/Relocate.java` + README）：把 4.3.5 的
+   `com.esotericsoftware.spine.*` 整体改成 `spine4.*`，产物入库 `app/libs/`（342KB），
+   构建期不需要联网，也不需要 shadow 插件。踩过的坑（`SimpleRemapper` 只做整名匹配、
+   META-INF 签名要剔除、4.x 附件构造要 `Sequence`）都写进 README 了。
+2. **libgdx 1.13.5 → 1.14.2**：4.3.5 的 `Animation.setTimelines` 依赖
+   `com.badlogic.gdx.utils.LongSet`。升版后 Live2D / 3.8 Spine 两条 GL 链路编译与
+   运行均正常（natives 仍是 `gdx-platform:natives-*`，构建脚本无需改）。
+3. **版本分派**：`SpineSdView` 进页面时读一次骨骼头 128 字节，`major >= 4` 走
+   `Spine4SdView`（新文件），否则走原来的 3.8 实现 —— 老资源路径完全没动。
+4. **4.x 渲染器**（`ui/components/Spine4SdView.kt`）保留查看器所需能力：
+   加载 `.skel` + `.atlas` + 页、循环待机动画、点击播一个动作、拖动平移 / 双指缩放 /
+   双击复位、`contentAlpha` 淡出、帧率节流与 `renderingEnabled` 停帧。
+   取景用 `Skeleton.getBounds()` 的世界包围盒（逐部件内容度量是 3.8 专属实现，不搬）。
+5. **导入侧**：`SpineBinaryHeader.runtimeOf()` 决定资源归哪套运行时（3.7/3.8 → V38，
+   4.0~4.3 → V43，其它/JSON → 不支持），4.x 不再被拦，也不再报「资源损坏」。
+
+验证：
+
+- `Spine4RuntimeTest`（JVM，真机 4.3 骨骼）：重定位后的 4.3 运行时能完整解析
+  SD 小人（`char/22`）与动态皮肤（`zhaohe_4_res`，3.4MB，含皮肤/插槽/动画）；
+  对照组 3.8 运行时读同一份数据必须失败；
+- `SpineBinaryHeaderTest` 覆盖 3.8 / 4.3 / JSON 三种头部与支持区间边界（4.4+ 不支持）；
+- 全量单测与 `assembleDebug` 通过。
+
+真机（MuMu / Android 15）实拍：
+
+| 资源 | 结果 | 截图 |
+| --- | --- | --- |
+| 肇和·碧波耀阳（Spine 4.3.23，2 页） | 导入 2.99s，查看器实时动画 | [Spine4-3-动态皮肤-肇和.png](screenshots/gameimport/Spine4-3-动态皮肤-肇和.png) |
+| 布雷斯特（Spine 4.3.23，3 页） | 实时动画，部件齐全 | [Spine4-3-动态皮肤-布雷斯特.png](screenshots/gameimport/Spine4-3-动态皮肤-布雷斯特.png) |
+| 伴尔维（Spine 3.8.99，3 页） | 回归对照：渲染/动画不变 | [Spine3-8-动态皮肤-无回归.png](screenshots/gameimport/Spine3-8-动态皮肤-无回归.png) |
+
+### 14.5 4.x 渲染器的两个坑（实测）
+
+1. **GL 上下文就绪前不能建 GL 资源**。`GLSurfaceView.queueEvent` 提交的 Runnable
+   可能在第一次 `onSurfaceCreated` **之前**执行，此时线程上没有 current EGL context，
+   `glCreateShader` 返回 0，gdx 抛 `IllegalArgumentException: Error compiling shader:`
+   （info log 还是空的，极易误判成着色器写错）。现在 `TextureAtlas` / `PolygonSpriteBatch`
+   一律在 `onSurfaceCreated` 里创建，并在上下文重建时（`loadedKey` 归零）强制重载。
+2. **4.x 的 API 改名**：`setupPose()` 取代 `setToSetupPose()`；`updateWorldTransform()`
+  必须传 `Physics.update`；`RegionAttachment`/`MeshAttachment` 的构造函数要 `Sequence`
+   （写桩 `AttachmentLoader` 时传 `null` 会直接抛异常）。
+
+## 15. 查看 SD 小人 / 动态皮肤时的异常闪烁（2026-12-13 第二批）
+
+### 15.1 现象与量化方法
+
+用户反馈「看小人/动态皮肤时一直闪」。肉眼描述很模糊，先把它变成可测量的东西：
+
+```bash
+adb shell screenrecord --bit-rate 12M --time-limit 6 /sdcard/v.mp4
+adb pull /sdcard/v.mp4
+ffmpeg -i v.mp4 -vf fps=60 frames/f%04d.png     # 逐帧
+```
+
+然后每帧算两件事：**内容区平均亮度**（抓黑/白闪）与**模型包围盒**（抓「忽大忽小、
+位置跳」）。判据：某帧亮度比前后两帧低 40% 以上 = 闪；包围盒宽度极差 > 50px = 画面在跳。
+
+### 15.2 四个真实成因（都不是「掉帧」）
+
+| # | 成因 | 表现 | 实测证据 |
+| --- | --- | --- | --- |
+| 1 | 4.x 待机动画选错 | 循环播放 `move`/`motou`/`walk`，角色走出画面再瞬移回来 | `char/2B` 的动画里 `motou` 7.4s、`move` 6.0s 都比 `normal` 4.67s 长，旧规则「取最长」必中位移动画 |
+| 2 | 4.x 取景框只取首帧 | 动画中段模型跑出取景框，且**尺寸逐帧变化** | `char/2B` 的 `stand`：包围盒 431×375 → 602×580（走位两大步），画布只有 190×301 |
+| 3 | 4.x 出帧循环「跳帧+清屏」 | 稳定的隔帧黑闪 | 旧实现在 `RENDERMODE_CONTINUOUSLY` 里先 `glClear` 再按时间戳 `return`，跳过的帧留下空缓冲 |
+| 4 | 3.8/4.x 加载期先释放旧资源 | 切换资源时闪白/闪黑 | `loadAsset()` 开头就 `atlas.dispose()` + `skeleton = null`，而重建要几十~上百 ms，这期间只清屏 |
+
+### 15.3 修复
+
+| 位置 | 改动 |
+| --- | --- |
+| `SpineAnimationPolicy`（新） | 动画分类抽成共享规则：已知待机名（`stand → stand2 → normal → sit …`）按优先级命中；**位移类（`move`/`walk`/`run`）与死亡类（`dead`/`hurt`/`fall`）进排除名单**，既不当待机也不当点击互动；拖拽只认 `tuozhuai`/`drag`，不再把 `move` 算进去 |
+| `Spine4FramingSampler`（新） | 取景改为**沿待机动画采样 12 帧 + 面积中位数 + 6% 余量**（与 3.8 的 `representativeBox` 同思路）；作者画布只作上限约束。逐帧稳定的取景框 = 模型不再忽大忽小 |
+| `Spine4SdView` | 出帧改 vsync 驱动的 `RENDERMODE_WHEN_DIRTY`（每次 `requestRender` 必画一帧，不再有「清了不画」）；`preserveEGLContextOnPause`；接上宿主生命周期停/启循环；加载改**原子替换 + 失败回滚** |
+| `SpineSdView`（3.8） | 同样改为原子替换：新 atlas/skeleton/renderer/batch 全部就绪后才 `dispose` 旧的；失败则回滚到上一个资源（不再出现「切坏了变一片空白」）；`preserveEGLContextOnPause` |
+
+### 15.4 验证（设备录制，60fps 抽帧）
+
+| 场景 | 修复前 | 修复后 |
+| --- | --- | --- |
+| `char/feiteliedadi`（4.3 SD） | 模型包围盒宽 **587~1027px**（极差 440，stdev 106） | **527~540px**（极差 13，stdev 2.9） |
+| `spinepainting/zhaohe_4`（4.3 动态皮肤） | 取景被首帧特效拉到 6887×2114，画面推到角落 | 宽度波动 **0px**，`flicker/blank/jump` 全 0 |
+| 亮度判据（361~484 帧连续录制） | — | `blank_frames=0  jumps=0  flicker=0` |
+
+回归：3.8 资源（`banerwei_4`）同样 `CLEAN`；全量单测 **502 个用例 / 65 套件，0 失败**。
+
+新增测试（都带真机数据）：`Spine4AnimationPolicyTest`（2B/22/zhaohe_4 的真实动画名与时长）、
+`Spine4FramingSamplerTest`（`stand` 的 10 帧真实包围盒，验证走位帧不会主导取景）、
+`Spine4FramingRuleTest`。

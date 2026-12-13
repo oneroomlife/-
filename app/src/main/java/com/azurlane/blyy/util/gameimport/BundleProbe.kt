@@ -71,7 +71,9 @@ internal object BundleProbe {
                 atlases.firstOrNull { it.name.substringBeforeLast('.') == base }?.name
             }
             // 有骨骼没图集（或反过来）时，仍按 Spine 处理，让提取器给出具体缺哪个文件
-            val version = skeletons.firstOrNull()?.let { SpineBinaryHeader.readVersion(it.bytes) }
+            val headers = skeletons.map { SpineBinaryHeader.read(it.bytes) }
+            val supported = headers.count { SpineBinaryHeader.isSupportedByRuntime(it) }
+            val version = headers.firstNotNullOfOrNull { it?.version }
             val hasAtlas = atlases.isNotEmpty()
             val kind = pathKind ?: if (hasAtlas) GameAssetKind.SD_CHAR else GameAssetKind.DYNAMIC_SKIN
             return BundleProbeResult(
@@ -85,6 +87,10 @@ internal object BundleProbe {
                 reason = when {
                     !hasAtlas -> "缺少 .atlas 图集文件，无法渲染"
                     matchedAtlases.isEmpty() -> "骨骼与图集文件名不匹配，无法渲染"
+                    // 全部骨骼都超出运行时支持范围：在探测阶段就说清楚，用户不用等一次
+                    // 白跑的提取。内置两套运行时：3.7/3.8 与 4.0~4.3。
+                    supported == 0 -> "该资源使用 Spine ${version ?: "未知版本"} 骨骼，" +
+                        "超出内置运行时支持范围（3.7/3.8、4.0~4.3），暂无法导入"
                     else -> null
                 }
             )

@@ -1,0 +1,757 @@
+package com.azurlane.blyy.ui.components
+
+import android.content.Context
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.util.Log
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.Choreographer
+import android.view.View
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.graphics.OrthographicCamera
+import com.badlogic.gdx.graphics.g2d.PolygonSpriteBatch
+import com.badlogic.gdx.graphics.g2d.TextureAtlas
+import com.badlogic.gdx.math.Vector2
+import com.badlogic.gdx.utils.FloatArray
+import spine4.com.esotericsoftware.spine.Animation
+import spine4.com.esotericsoftware.spine.AnimationState
+import spine4.com.esotericsoftware.spine.AnimationStateData
+import spine4.com.esotericsoftware.spine.Physics
+import spine4.com.esotericsoftware.spine.Skeleton
+import spine4.com.esotericsoftware.spine.SkeletonBinary
+import spine4.com.esotericsoftware.spine.SkeletonData
+import spine4.com.esotericsoftware.spine.SkeletonRenderer
+import java.io.File
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.max
+import kotlin.math.min
+
+private const val TAG4 = "Spine4SdView"
+
+/** 缩放上下限（与 3.8 查看器同量级） */
+private const val MIN_ZOOM4 = 0.4f
+private const val MAX_ZOOM4 = 4f
+
+/** 内容在视口里的留白系数：留 8% 边距，避免贴边 */
+private const val FIT_MARGIN4 = 0.92f
+
+/**
+ * **Spine 4.x 骨骼渲染**（游戏 2026-12 客户端开始下发 4.3.23 的 SD 小人 / 动态皮肤）。
+ *
+ * 为什么单独一条实现：Spine 运行时不跨大版本兼容 —— 内置的 spine-libgdx 3.8.99 读不了
+ * 4.x 数据，4.3.5 读 3.8 数据也会在动画段崩掉（实测）。两套运行时的包名都是
+ * `com.esotericsoftware.spine`，无法共存，因此 4.x 那份在打包前被重定位成 `spine4.*`
+ * （见 `tools/spine4/`），由 [SpineSdView] 按骨骼版本分派到本组件。
+ *
+ * 与 3.8 实现（[SpineSdView]）的差别：
+ * - 只保留查看器所需的能力：加载、循环待机动画、点击播一个动作、拖动平移 / 双指缩放 / 双击复位；
+ * - 不再做「逐部件可见内容度量」与逐部件命中测试（那套逻辑深度依赖 3.8 的 slot/attachment API），
+ *   取景改用 `Skeleton.getBounds()` 的世界包围盒（对 SD 小人足够准）；
+ * - 帧率节流按 [targetFrameRate] 简单降频，`renderingEnabled=false` 时停帧。
+ */
+@Composable
+fun Spine4SdView(
+    dirPath: String,
+    assetName: String,
+    modifier: Modifier = Modifier,
+    scaleMultiplier: Float = 1f,
+    touchEnabled: Boolean = true,
+    onTap: (() -> Unit)? = null,
+    onDragStart: (() -> Unit)? = null,
+    onDrag: ((dx: Float, dy: Float) -> Unit)? = null,
+    onDragEnd: (() -> Unit)? = null,
+    panZoomEnabled: Boolean = false,
+    resetSignal: Int = 0,
+    contentAlpha: () -> Float = { 1f },
+    targetFrameRate: Int = 60,
+    renderingEnabled: Boolean = true,
+    onContentAspect: ((Float) -> Unit)? = null,
+    onError: ((String) -> Unit)? = null
+) {
+    val viewRef = remember { mutableStateOf<Spine4GlView?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            Spine4GlView(ctx).also { view ->
+                view.onTap = onTap
+                view.onDragStart = onDragStart
+                view.onDrag = onDrag
+                view.onDragEnd = onDragEnd
+                view.panZoomEnabled = panZoomEnabled
+                view.touchEnabled = touchEnabled
+                view.contentAlpha = contentAlpha
+                view.scaleMultiplier = scaleMultiplier
+                view.targetFrameRate = targetFrameRate
+                view.renderingEnabled = renderingEnabled
+                view.onContentAspect = onContentAspect
+                view.onError = onError
+                view.load(dirPath, assetName)
+                view.syncRenderLoop()
+                viewRef.value = view
+            }
+        },
+        update = { view ->
+            view.onTap = onTap
+            view.onDragStart = onDragStart
+            view.onDrag = onDrag
+            view.onDragEnd = onDragEnd
+            view.panZoomEnabled = panZoomEnabled
+            view.touchEnabled = touchEnabled
+            view.contentAlpha = contentAlpha
+            view.scaleMultiplier = scaleMultiplier
+            view.targetFrameRate = targetFrameRate
+            view.renderingEnabled = renderingEnabled
+            view.onContentAspect = onContentAspect
+            view.onError = onError
+            view.load(dirPath, assetName)
+            view.syncRenderLoop()
+        }
+    )
+
+    LaunchedEffect(resetSignal) {
+        if (resetSignal > 0) viewRef.value?.resetTransform()
+    }
+    // 宿主生命周期 → 停/启出帧循环。GLSurfaceView 自己不知道 Activity 何时进入后台，
+    // 不接这条线会在后台继续出帧（耗电），回到前台时又可能因为上下文被回收而闪一下。
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> viewRef.value?.onHostPause()
+                Lifecycle.Event.ON_RESUME -> viewRef.value?.onHostResume()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        // 已经 RESUMED（例如从列表直接进查看器）时补一次，保证循环被拉起
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            viewRef.value?.onHostResume()
+        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(Unit) {
+        onDispose { viewRef.value?.release() }
+    }
+}
+
+/**
+ * GLSurfaceView + 4.x 渲染器。
+ *
+ * 渲染坐标系：`camera.setToOrtho(false, w, h)` → 世界坐标 = 视图像素，原点左下、y 向上，
+ * 与 Spine 的世界坐标一致，因此只需要把骨骼缩放/平移到视口中心即可。
+ */
+private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurfaceView.Renderer {
+
+    var touchEnabled: Boolean = true
+    var panZoomEnabled: Boolean = false
+    var contentAlpha: () -> Float = { 1f }
+    var scaleMultiplier: Float = 1f
+    var targetFrameRate: Int = 60
+    var renderingEnabled: Boolean = true
+    var onTap: (() -> Unit)? = null
+    var onDragStart: (() -> Unit)? = null
+    var onDrag: ((Float, Float) -> Unit)? = null
+    var onDragEnd: (() -> Unit)? = null
+    var onContentAspect: ((Float) -> Unit)? = null
+    var onError: ((String) -> Unit)? = null
+
+    /** 待加载的资源（UI 线程写，GL 线程读） */
+    @Volatile private var pendingDir: String = ""
+    @Volatile private var pendingAsset: String = ""
+    @Volatile private var pendingKey: String = ""
+
+    @Volatile private var zoom: Float = 1f
+    @Volatile private var panX: Float = 0f
+    @Volatile private var panY: Float = 0f
+
+    // GL 线程独占状态
+    private var atlas: TextureAtlas? = null
+    private var skeletonData: SkeletonData? = null
+    private var skeleton: Skeleton? = null
+    private var animationState: AnimationState? = null
+    private var renderer: SkeletonRenderer? = null
+    private var batch: PolygonSpriteBatch? = null
+    private var camera: OrthographicCamera? = null
+    private var loadedKey: String = ""
+    private var idleAnimation: String? = null
+    private var actionAnimations: List<String> = emptyList()
+    private var dragAnimations: List<String> = emptyList()
+    private var boundsSize = Vector2()
+    private var contentCenterX = 0f
+    private var contentCenterY = 0f
+    private var lastFrameNs = 0L
+    private var viewWidth = 1
+    private var viewHeight = 1
+    private var stubGraphics: StubGraphics? = null
+
+    // ── 出帧节拍 ───────────────────────────────────────────────────────────────
+    private val choreographer = Choreographer.getInstance()
+    private var renderLoopActive = false
+    private var lastVsyncNanos = 0L
+
+    /** 宿主生命周期是否已暂停（Activity onPause / 悬浮窗 Service 失去前台） */
+    @Volatile private var pausedByLifecycle = false
+
+    /** 视图所在窗口是否可见 */
+    @Volatile private var windowVisible = true
+
+    /**
+     * vsync 驱动 + 按需出帧。
+     *
+     * **不能**用 `RENDERMODE_CONTINUOUSLY` 再在 `onDrawFrame` 里按时间戳「跳帧」：
+     * 那种写法会在跳过的帧上留下「已清空但没绘制」的缓冲，屏幕表现为每两帧黑一次
+     * ——也就是用户看到的异常闪烁（60Hz 屏幕上稳定 30Hz 闪）。这里改成「只在对的
+     * 时刻 requestRender，每次 requestRender 必画一帧」，缓冲永远只有完整画面。
+     */
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!renderLoopActive) return
+            val interval = 1_000_000_000L / targetFrameRate.coerceIn(15, 120)
+            if (frameTimeNanos - lastVsyncNanos >= interval) {
+                lastVsyncNanos = frameTimeNanos
+                requestRender()
+            }
+            if (renderLoopActive) choreographer.postFrameCallback(this)
+        }
+    }
+
+    private fun shouldDriveRenderLoop(): Boolean =
+        renderingEnabled && !pausedByLifecycle && windowVisible && isAttachedToWindow
+
+    private fun updateRenderLoop() {
+        if (!shouldDriveRenderLoop()) {
+            if (renderLoopActive) {
+                renderLoopActive = false
+                choreographer.removeFrameCallback(frameCallback)
+            }
+            return
+        }
+        if (renderLoopActive) return
+        renderLoopActive = true
+        // 重置时间基，避免恢复时因为「距上次不足一个间隔」白等
+        lastVsyncNanos = 0L
+        choreographer.postFrameCallback(frameCallback)
+    }
+
+    /**
+     *  GL 上下文是否已就绪。
+     *
+     *  **必须在 [onSurfaceCreated] 之后才创建 TextureAtlas / PolygonSpriteBatch**：
+     *  `queueEvent` 提交的 Runnable 有可能在该线程第一次 onSurfaceCreated **之前**就被执行，
+     *  此时线程上没有 current EGL context，`glCreateShader` 返回 0，gdx 抛出的
+     *  `IllegalArgumentException: Error compiling shader:` 日志还是空的（拿不到 info log），
+     *  表现成「4.x 资源一片黑」。实测就是这么挂的。
+     */
+    @Volatile private var surfaceReady = false
+
+    private val scaleDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                if (!panZoomEnabled) return false
+                zoom = (zoom * detector.scaleFactor).coerceIn(MIN_ZOOM4, MAX_ZOOM4)
+                return true
+            }
+        }
+    )
+
+    private val gestureDetector = GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (panZoomEnabled) {
+                    resetTransform()
+                    return true
+                }
+                return false
+            }
+
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (!touchEnabled) return false
+                onTap?.invoke()
+                queueEvent { playRandomAction() }
+                return true
+            }
+        }
+    )
+
+    init {
+        setEGLContextClientVersion(2)
+        setEGLConfigChooser(8, 8, 8, 8, 0, 0)
+        holder.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
+        setZOrderOnTop(true)
+        setRenderer(this)
+        // 按需出帧（见 frameCallback）：常驻/息屏时不空转，也不会出现「跳帧留黑缓冲」
+        renderMode = RENDERMODE_WHEN_DIRTY
+        // 暂停时保留 EGL 上下文：切到别的应用再回来不重建上下文 → 不重载纹理 → 不闪白
+        preserveEGLContextOnPause = true
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateRenderLoop()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        windowVisible = visibility == View.VISIBLE
+        updateRenderLoop()
+    }
+
+    override fun onDetachedFromWindow() {
+        renderLoopActive = false
+        choreographer.removeFrameCallback(frameCallback)
+        super.onDetachedFromWindow()
+    }
+
+    /** 宿主生命周期暂停：停掉 vsync 回调后再让 GLSurfaceView 暂停 */
+    fun onHostPause() {
+        pausedByLifecycle = true
+        updateRenderLoop()
+        onPause()
+    }
+
+    fun onHostResume() {
+        pausedByLifecycle = false
+        onResume()
+        // 时间基归零：否则恢复后第一帧的 delta 会把动画往前跳一大段
+        lastFrameNs = 0L
+        updateRenderLoop()
+    }
+
+    // ------------------------------------------------------------------ 资源加载
+
+    /** UI 线程：登记待加载资源；同一份资源不会重复加载 */
+    fun load(dirPath: String, assetName: String) {
+        val key = "$dirPath/$assetName"
+        if (key == pendingKey) return
+        pendingKey = key
+        pendingDir = dirPath
+        pendingAsset = assetName
+        // 上下文还没建好就先不提交：onSurfaceCreated 里会用最新的 pendingKey 再拉一次
+        if (surfaceReady) queueEvent { loadOnGlThread() }
+    }
+
+    private fun loadOnGlThread() {
+        val key = pendingKey
+        if (key.isEmpty()) return
+        if (key == loadedKey) return
+        if (!surfaceReady) return
+        val dirPath = pendingDir
+        val assetName = pendingAsset
+        // 【不能先释放再加载】旧实现在这里先 releaseResources()，而重建 TextureAtlas +
+        // 解析 .skel 要几十~上百毫秒；期间 skeleton == null，onDrawFrame 只清屏，
+        // Surface 全透明 —— 切资源时用户就看到「闪一下白/黑」。
+        // 现在先把新资源全部建好，成功后再原子替换并释放旧的；失败则回滚到旧资源。
+        val previousAtlas = atlas
+        val previousBatch = batch
+        val previousSkeleton = skeleton
+        val previousState = animationState
+        val previousRenderer = renderer
+        val previousCamera = camera
+        try {
+            val atlasFile = resolveAtlasFile(dirPath, assetName)
+            val skelFile = File(dirPath, "$assetName.skel")
+            if (!skelFile.isFile) throw IllegalStateException("骨骼文件缺失：${skelFile.name}")
+            val newAtlas = TextureAtlas(Gdx.files.absolute(atlasFile.absolutePath))
+            // 新 atlas 先只当局部变量；成功前不写字段（见下方原子替换）
+            val data = SkeletonBinary(newAtlas).readSkeletonData(
+                Gdx.files.absolute(skelFile.absolutePath)
+            )
+
+            val skeletonInstance = Skeleton(data).apply {
+                setupPose()
+                updateWorldTransform(Physics.update)
+            }
+
+            val state = AnimationState(AnimationStateData(data).apply { defaultMix = 0.2f })
+            // 动画分类走共享规则（SpineAnimationPolicy）：4.x 第一版用「最长的那条」挑
+            // 待机，在真机数据上选中了 motou（摸头 7.4s）/ move（6s）——这类动画带根位移，
+            // 循环播放会走出画面再瞬移回原位，用户看到的就是「一直闪 / 一直抖」。
+            val names = data.animations.map { it.name }
+            val durations = data.animations.associate { it.name to it.duration }
+            val newIdle = SpineAnimationPolicy.pickIdle(names, durations)
+            val newActions = SpineAnimationPolicy.pickActions(names, durations, newIdle)
+            val newDrags = SpineAnimationPolicy.pickDrags(names, durations)
+            newIdle?.let { state.setAnimation(0, it, true) }
+
+            // ── 取景基准：画布兜底 + 待机多帧中位数 ──────────────────────────
+            //
+            // 两个极端都要避开（都是实测数据）：
+            // 1. **只看首帧包围盒**：`char/2B` 的 `stand` 里有一段走位，
+            //    包围盒从 431×375 一路涨到 602×580，模型会跑出取景框；
+            // 2. **只看作者画布**：`zhaohe_4` 的画布 3608×2114 比实际内容大不少，
+            //    按画布铺满会让模型偏小；而它的 idle 首帧包围盒又被远处特效拉到
+            //    6887×2114，同样离谱。
+            //
+            // 因此和 3.8 实现（`SpineSdView.measureContentBox`）保持一致：沿着待机动画
+            // 采样多帧，取**面积中位数**那一帧当「常态姿态」，四周留 6% 余量；
+            // 画布只用于上限约束（防特效离体把取景框撑爆）。逐帧稳定的取景框，
+            // 才不会出现「模型忽大忽小、位置跳」的闪烁观感。
+            val canvasW = data.width
+            val canvasH = data.height
+            val sampleFrames = sampleBoundsAlong(data, skeletonInstance, state, newIdle)
+            val representative = Spine4FramingSampler.representative(
+                frames = sampleFrames,
+                canvasWidth = canvasW,
+                canvasHeight = canvasH
+            )
+            if (representative != null) {
+                boundsSize.set(representative.width, representative.height)
+                contentCenterX = representative.centerX
+                contentCenterY = representative.centerY
+            } else {
+                // 没有任何有效采样（骨骼里没有动画）：退回画布，再退回 1×1
+                val framing = Spine4FramingRule.choose(canvasW, canvasH, 0f, 0f)
+                boundsSize.set(framing.width, framing.height)
+                contentCenterX = data.x + framing.width / 2f
+                contentCenterY = data.y + framing.height / 2f
+            }
+
+            val newRenderer = SkeletonRenderer().apply {
+                // 导入管线按「直通（非预乘）alpha + 边缘颜色扩散」落盘，
+                // 混合必须用 (SRC_ALPHA, ONE_MINUS_SRC_ALPHA)，否则半透明部件会发灰
+                setPremultipliedAlpha(false)
+            }
+            val newBatch = PolygonSpriteBatch()
+            val newCamera = OrthographicCamera()
+
+            // ── 原子替换：新资源全部就绪，才开始换字段并释放旧资源 ────────────
+            atlas = newAtlas
+            skeletonData = data
+            skeleton = skeletonInstance
+            animationState = state
+            idleAnimation = newIdle
+            actionAnimations = newActions
+            dragAnimations = newDrags
+            renderer = newRenderer
+            batch = newBatch
+            camera = newCamera
+            zoom = 1f
+            panX = 0f
+            panY = 0f
+            lastFrameNs = 0L
+            loadedKey = key
+            // 旧资源到这里才释放（顺序反了会在加载期间露出空帧 → 闪）
+            if (previousBatch != null && previousBatch !== newBatch) {
+                runCatching { previousBatch.dispose() }
+            }
+            if (previousAtlas != null && previousAtlas !== newAtlas) {
+                runCatching { previousAtlas.dispose() }
+            }
+            Log.i(
+                TAG4,
+                "Spine 4.x 加载成功：$assetName version=${data.version} " +
+                    "anims=${data.animations.size} canvas=${canvasW.toInt()}x${canvasH.toInt()} " +
+                    "idle=$newIdle actions=${newActions.size} drags=$newDrags"
+            )
+            val aspect = if (boundsSize.y > 0f) boundsSize.x / boundsSize.y else 0f
+            if (aspect > 0f) post { onContentAspect?.invoke(aspect) }
+        } catch (t: Throwable) {
+            // 回滚到上一个可用资源：绝不留下「skeleton 为 null」的空白帧
+            if (previousSkeleton != null) {
+                atlas = previousAtlas
+                batch = previousBatch
+                skeleton = previousSkeleton
+                animationState = previousState
+                renderer = previousRenderer
+                camera = previousCamera
+                Log.e(TAG4, "Spine 4.x 加载失败：$assetName，已回滚到上一个资源", t)
+            } else {
+                loadedKey = ""
+                Log.e(TAG4, "Spine 4.x 加载失败：$assetName", t)
+            }
+            val message = t.message ?: t.javaClass.simpleName
+            post { onError?.invoke(message) }
+        }
+    }
+
+    /**
+     * atlas 文件解析：优先 `<asset>.atlas`，退回目录同名 atlas。
+     *
+     * 与 3.8 提取器一致：改造皮肤复用默认皮肤的 atlas（`boge.atlas` 配 `boge_g.skel`）。
+     */
+    private fun resolveAtlasFile(dirPath: String, assetName: String): File {
+        val primary = File(dirPath, "$assetName.atlas")
+        if (primary.isFile) return primary
+        val fallback = File(dirPath, "${File(dirPath).name}.atlas")
+        if (fallback.isFile) return fallback
+        throw IllegalStateException("图集文件缺失：${primary.name}")
+    }
+
+    /**
+     * 沿待机动画采样世界包围盒（GL 线程，加载时执行一次）。
+     *
+     * 用一条独立的 [Skeleton] 实例做采样，不污染正在渲染的 [skeletonInstance]，
+     * 采样完把实例重置回 setup pose —— 否则第一帧会停在采样结束的那个姿态上。
+     *
+     * @return 各采样时刻的包围盒；动画缺失或解析失败时返回空列表（调用方回退画布）
+     */
+    private fun sampleBoundsAlong(
+        data: SkeletonData,
+        liveSkeleton: Skeleton,
+        state: AnimationState,
+        idleName: String?
+    ): List<Spine4FramingSampler.Box> {
+        val animation = idleName?.let { name -> data.animations.firstOrNull { it.name == name } }
+            ?: return emptyList()
+        val probe = Skeleton(data)
+        val samples = Spine4FramingSampler.SAMPLE_COUNT
+        val offset = Vector2()
+        val size = Vector2()
+        val frames = ArrayList<Spine4FramingSampler.Box>(samples)
+        for (i in 0 until samples) {
+            val time = if (animation.duration > 0f) animation.duration * i / samples else 0f
+            probe.setupPose()
+            runCatching {
+                animation.apply(
+                    probe, 0f, time, false, null, 1f,
+                    spine4.com.esotericsoftware.spine.Animation.MixFrom.setup,
+                    false, false, false
+                )
+            }.onFailure { return emptyList() }
+            probe.updateWorldTransform(Physics.update)
+            offset.setZero()
+            size.setZero()
+            runCatching { probe.getBounds(offset, size, FloatArray()) }
+            frames += Spine4FramingSampler.Box(
+                left = offset.x,
+                bottom = offset.y,
+                width = size.x,
+                height = size.y
+            )
+        }
+        // 复位真实实例：采样期间没有动过它，但 counter 归零能保证首帧从干净状态开始
+        liveSkeleton.setupPose()
+        runCatching { state.update(0f) }
+        Log.i(
+            TAG4,
+            "取景采样：$idleName ${frames.size} 帧，面积中位数=${
+                frames.map { it.area }.sorted().getOrNull((frames.size - 1) / 2)?.toInt()
+            } 画布=${data.width.toInt()}x${data.height.toInt()}"
+        )
+        return frames
+    }
+
+    private fun playRandomAction() {
+        val state = animationState ?: return
+        val idle = idleAnimation ?: return
+        val pick = actionAnimations.randomOrNull() ?: return
+        // 播完回到 idle；clearTrack 先清掉可能残留的上一条，避免两条动画叠加
+        state.setAnimation(0, pick, false)
+        state.addAnimation(0, idle, true, 0f)
+    }
+
+    fun resetTransform() {
+        zoom = 1f
+        panX = 0f
+        panY = 0f
+    }
+
+    /** 目标帧率 / 渲染开关变化后由 Compose update 调用（幂等） */
+    fun syncRenderLoop() = updateRenderLoop()
+
+    fun release() {
+        queueEvent { releaseResources() }
+    }
+
+    private fun releaseResources() {
+        runCatching { batch?.dispose() }
+        runCatching { atlas?.dispose() }
+        batch = null
+        atlas = null
+        renderer = null
+        animationState = null
+        skeleton = null
+        skeletonData = null
+        camera = null
+        loadedKey = ""
+    }
+
+    // ------------------------------------------------------------------ 触摸
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!touchEnabled) return false
+        scaleDetector.onTouchEvent(event)
+        gestureDetector.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lastTouchX = event.x
+                lastTouchY = event.y
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.x - lastTouchX
+                val dy = event.y - lastTouchY
+                lastTouchX = event.x
+                lastTouchY = event.y
+                if (panZoomEnabled) {
+                    panX += dx
+                    // 屏幕 y 向下、世界 y 向上 → 取负
+                    panY -= dy
+                } else if (dx != 0f || dy != 0f) {
+                    if (!dragging) {
+                        dragging = true
+                        onDragStart?.invoke()
+                    }
+                    onDrag?.invoke(dx, dy)
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (dragging) {
+                    dragging = false
+                    onDragEnd?.invoke()
+                }
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
+        }
+        return true
+    }
+
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private var dragging = false
+
+    // ------------------------------------------------------------------ GL
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        stubGraphics = SpineGdxBootstrap.ensure(context)
+        // 新的 GL 上下文：之前创建的纹理/缓冲区都已失效，强制重载
+        surfaceReady = true
+        loadedKey = ""
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        // 上下文就绪后再建 TextureAtlas / PolygonSpriteBatch（否则 shader 编译必然失败）
+        loadOnGlThread()
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        viewWidth = max(width, 1)
+        viewHeight = max(height, 1)
+        GLES20.glViewport(0, 0, viewWidth, viewHeight)
+        stubGraphics?.setSize(viewWidth, viewHeight)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        // 每次都清屏：本函数只在「该出帧」时被调用（WHEN_DIRTY + vsync 节拍），
+        // 不存在「清了却不画」的帧，所以不会闪。清屏也让加载期间保持透明
+        // （否则 Surface 可能停在不透明白/黑上，进页面先黑一下）。
+        GLES20.glClearColor(0f, 0f, 0f, 0f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+
+        val skeletonInstance = skeleton ?: return
+        val state = animationState ?: return
+        val rendererInstance = renderer ?: return
+        val batchInstance = batch ?: return
+        val cameraInstance = camera ?: return
+
+        // 完全透明（退场结束）：只清屏，不提交 draw call。
+        // 这一帧是「为了让 Surface 变透明」才画的，属于必要的一次性清屏。
+        val alpha = contentAlpha().coerceIn(0f, 1f)
+        if (alpha <= 0.004f) return
+
+        val now = System.nanoTime()
+        val delta = if (lastFrameNs == 0L) 0f else ((now - lastFrameNs) / 1e9f).coerceIn(0f, 0.1f)
+        lastFrameNs = now
+
+        state.update(delta)
+        state.apply(skeletonInstance)
+        skeletonInstance.updateWorldTransform(Physics.update)
+
+        // 取景：内容包围盒等比铺满视口，再叠加用户缩放/平移
+        val fit = min(
+            viewWidth / boundsSize.x.coerceAtLeast(1f),
+            viewHeight / boundsSize.y.coerceAtLeast(1f)
+        ) * FIT_MARGIN4 * scaleMultiplier * zoom
+        skeletonInstance.setScale(fit, fit)
+        skeletonInstance.setPosition(
+            viewWidth / 2f + panX - contentCenterX * fit,
+            viewHeight / 2f + panY - contentCenterY * fit
+        )
+        skeletonInstance.color.a = alpha
+
+        cameraInstance.setToOrtho(false, viewWidth.toFloat(), viewHeight.toFloat())
+        cameraInstance.update()
+        batchInstance.projectionMatrix = cameraInstance.combined
+        batchInstance.begin()
+        rendererInstance.draw(batchInstance, skeletonInstance)
+        batchInstance.end()
+    }
+}
+
+/**
+ * libgdx 静态桥接初始化（4.x 视图用）。
+ *
+ * 3.8 视图内部有一份等价的初始化代码（`SpineRenderer.onSurfaceCreated`）；这里抽出来给
+ * 4.x 视图复用，保持 `if (Gdx.xxx == null)` 守卫，两个视图谁先创建都能正确初始化。
+ */
+internal object SpineGdxBootstrap {
+
+    @Synchronized
+    fun ensure(context: Context): StubGraphics? {
+        if (Gdx.gl == null) {
+            val gl20 = com.badlogic.gdx.backends.android.AndroidGL20()
+            Gdx.gl = gl20
+            Gdx.gl20 = gl20
+        }
+        if (Gdx.files == null) {
+            val wrapper = context.applicationContext as? android.content.ContextWrapper
+            if (wrapper != null) {
+                Gdx.files = com.badlogic.gdx.backends.android.DefaultAndroidFiles(
+                    context.applicationContext.assets, wrapper, false
+                )
+            }
+        }
+        runCatching { com.badlogic.gdx.utils.GdxNativesLoader.load() }
+        var stub = Gdx.graphics as? StubGraphics
+        if (stub == null) {
+            stub = StubGraphics(context.resources.displayMetrics.density)
+            Gdx.graphics = stub
+        }
+        if (Gdx.app == null) {
+            Gdx.app = StubApplication()
+        }
+        return stub
+    }
+}
+
+/**
+ * 资源目录里的骨骼大版本（3 / 4 / …），读不出来返回 null。
+ *
+ * 只看文件头 128 字节，代价可忽略；[SpineSdView] 用它决定走 3.8 还是 4.x 渲染路径。
+ * atlas 与骨骼同名时以骨骼为准（改造皮肤复用默认皮肤 atlas，不影响版本判定）。
+ */
+internal fun skeletonMajorVersionOf(dirPath: String, assetName: String): Int? = runCatching {
+    val file = java.io.File(dirPath, "$assetName.skel")
+    if (!file.isFile) return@runCatching null
+    val head = file.inputStream().use { input ->
+        val buffer = ByteArray(minOf(file.length(), 128L).toInt())
+        var read = 0
+        while (read < buffer.size) {
+            val n = input.read(buffer, read, buffer.size - read)
+            if (n <= 0) break
+            read += n
+        }
+        buffer
+    }
+    com.azurlane.blyy.util.gameimport.SpineBinaryHeader.read(head)
+        ?.major
+}.getOrNull()
