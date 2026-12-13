@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.Log
+import com.azurlane.blyy.util.unity.ArgbPngWriter
 import com.azurlane.blyy.util.unity.MeshRasterizer
 import com.azurlane.blyy.util.unity.SerializedFile
 import com.azurlane.blyy.util.unity.TextureStream
@@ -483,12 +484,10 @@ internal class PaintingComposer(private val context: Context) {
 
     private fun writePng(bitmap: Bitmap, outputFile: File) {
         try {
-            outputFile.parentFile?.mkdirs()
-            outputFile.outputStream().buffered().use { stream ->
-                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                    throw IOException("PNG 编码失败：${outputFile.name}")
-                }
-            }
+            // 直通 alpha + 边缘颜色扩散落盘：合成出来的立绘边缘是半透明的，
+            // 透明像素若留着 RGB=0，查看器一缩放（5x 捏合、双击 2.5x）就会把
+            // 黑色插值进轮廓 —— 那是用户看到的「黑边」的第二处来源。
+            ArgbPngWriter.write(bitmap, outputFile)
         } finally {
             if (!bitmap.isRecycled) bitmap.recycle()
         }

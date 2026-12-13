@@ -17,6 +17,15 @@ package com.azurlane.blyy.util.unity
  *    夹紧后尺度 1:1 时采样点正好落在纹素中心，无模糊、无串色。
  * 4. **预乘 alpha 合成**：同一图层内三角形可能重叠（阴影叠在人物上），
  *    按索引顺序做 src-over，与 GPU 的混合顺序一致；最后再还原直通 alpha。
+ * 5. **半个像素的边外扩**：碎片图集里相邻三角形共边，如果按「严格落在三角形内」
+ *    判定，浮点误差会让共边像素两边都只算到 ~50% 覆盖率，合成后形成一条
+ *    半透明的暗缝（用户看到的就是「衔接处有间隙/黑边」）。这里把判定按
+ *    **像素空间**向外放宽半个像素（不是固定的重心阈值——碎片三角形越小，
+ *    同样的重心阈值对应的实际距离越窄），相邻碎片因此必然重叠，缝隙消失。
+ * 6. **直通 alpha + 边缘颜色扩散**：输出先还原成直通（非预乘）alpha，再把
+ *    边缘颜色渗进全透明像素（[AlphaBleed]）。否则这张 PNG 一旦被缩放
+ *    （图层合成时的 drawBitmap、查看器的双线性采样）就会把透明像素的黑色
+ *    插值进轮廓，产生黑边。
  *
  * 这个类刻意不碰 `Bitmap`，因此可以在 JVM 单元测试里用真实资源包逐像素验证。
  */
@@ -25,8 +34,20 @@ internal object MeshRasterizer {
     /** 单次光栅化的像素上限（防异常网格把内存打爆；正常立绘远小于此值） */
     private const val MAX_PIXELS = 64_000_000L
 
-    /** 三角形覆盖判定容差：共享边上的像素两边都算，避免出现 1px 裂缝 */
-    private const val EDGE_EPSILON = 0.002f
+    /**
+     * 边外扩容差（像素）。
+     *
+     * 0.5 表示「像素中心落在三角形外 0.5px 以内也算覆盖」：相邻碎片因此至少重叠
+     * 半像素，共边处的半透明像素被两边各画一次（都是近似同色），合成出来是实色，
+     * 不会留下暗缝。
+     */
+    private const val EDGE_HALF_PIXEL = 0.5f
+
+    /** 重心坐标容差上限：极瘦三角形外扩容差会爆掉，钳一下防止整块矩形被误覆盖 */
+    private const val EDGE_TOLERANCE_CAP = 1f
+
+    /** 输出前补几轮边缘颜色（1 轮足够盖住 1px 透明缝，2 轮覆盖缩放 2x 的场景） */
+    private const val ALPHA_BLEED_PASSES = 2
 
     class Output(val pixels: IntArray, val width: Int, val height: Int)
 
@@ -41,7 +62,13 @@ internal object MeshRasterizer {
         texture: IntArray,
         texWidth: Int,
         texHeight: Int,
-        scale: Float = 1f
+        scale: Float = 1f,
+        /**
+         * 输出前是否做边缘颜色扩散（[AlphaBleed]）。
+         *
+         * 线上恒为 true；参数只为让单测能对比「扩散前/后」，验证效果不是自我实现。
+         */
+        alphaBleed: Boolean = true
     ): Output? {
         if (!mesh.usable || texWidth <= 0 || texHeight <= 0) return null
         if (texture.size < texWidth * texHeight) return null
@@ -108,6 +135,28 @@ internal object MeshRasterizer {
             val clampVMax = if (vMax - vMin >= 1f) vMax - 0.5f else clampVMin
 
             val invArea = 1f / area
+
+            // 每条边对应的重心容差 = 0.5px × 边长 / (2 × 面积)
+            // （点到边的距离 = w × 2A / 边长，反解出 w 的容差）
+            val doubleArea = kotlin.math.abs(area) * 2f
+            val tol0: Float
+            val tol1: Float
+            val tol2: Float
+            if (doubleArea > 0f) {
+                tol0 = (EDGE_HALF_PIXEL * kotlin.math.hypot(
+                    (vx[1] - vx[2]).toDouble(), (vy[1] - vy[2]).toDouble()
+                ).toFloat() / doubleArea).coerceAtMost(EDGE_TOLERANCE_CAP)
+                tol1 = (EDGE_HALF_PIXEL * kotlin.math.hypot(
+                    (vx[2] - vx[0]).toDouble(), (vy[2] - vy[0]).toDouble()
+                ).toFloat() / doubleArea).coerceAtMost(EDGE_TOLERANCE_CAP)
+                tol2 = (EDGE_HALF_PIXEL * kotlin.math.hypot(
+                    (vx[0] - vx[1]).toDouble(), (vy[0] - vy[1]).toDouble()
+                ).toFloat() / doubleArea).coerceAtMost(EDGE_TOLERANCE_CAP)
+            } else {
+                tol0 = 0f
+                tol1 = 0f
+                tol2 = 0f
+            }
             for (py in minPy until maxPy) {
                 val sampleY = py + 0.5f
                 val rowOffset = py * width
@@ -117,7 +166,7 @@ internal object MeshRasterizer {
                     val w0 = ((vx[2] - vx[1]) * (sampleY - vy[1]) + (vy[1] - vy[2]) * (sampleX - vx[1])) * invArea
                     val w1 = ((vx[0] - vx[2]) * (sampleY - vy[2]) + (vy[2] - vy[0]) * (sampleX - vx[2])) * invArea
                     val w2 = 1f - w0 - w1
-                    if (w0 < -EDGE_EPSILON || w1 < -EDGE_EPSILON || w2 < -EDGE_EPSILON) continue
+                    if (w0 < -tol0 || w1 < -tol1 || w2 < -tol2) continue
 
                     val u = w0 * tu[0] + w1 * tu[1] + w2 * tu[2]
                     val v = w0 * tv[0] + w1 * tv[1] + w2 * tv[2]
@@ -134,6 +183,8 @@ internal object MeshRasterizer {
         }
 
         unpremultiply(out)
+        // 直通 alpha 的边缘颜色扩散：让后续任何缩放/采样都不会把黑色插进轮廓
+        if (alphaBleed) AlphaBleed.bleed(out, width, height, ALPHA_BLEED_PASSES)
         return Output(out, width, height)
     }
 

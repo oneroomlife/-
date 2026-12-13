@@ -675,3 +675,51 @@ Shizuku 用户服务的冷绑定（实测 3.9s 才开始列举）。
   `KNOWN_PACKAGES × STORAGE_PREFIXES` 的 10 次跨进程探测；
 - `roots` 为空（游戏卸载/资源删了）时清空快照，不让一堆点不动的过期条目挂在列表上；
 - 升级到二进制格式后顺手删掉旧的 `game_scan_cache.txt`。
+
+## 13. 纹理接缝黑边与「非预乘 alpha」（2026-12-13 批次）
+
+### 13.1 现象与实测根因
+
+**现象**：导入的游戏资源在查看器里，部件轮廓 / 碎片交界处有一圈黑边或 1px 缝隙，
+放大后更明显。
+
+**实测**（`banerwei_4` 4096² 图集页，抽样 512×512）：
+
+```
+半透明像素 4493，其中满足 RGB<=A 的 3989（88.8% → 直通 alpha，不是预乘）
+全透明像素 42148，RGB 全是 0（gutter 纯黑）
+```
+
+两条结论：
+
+1. 游戏贴图是**直通（非预乘）alpha**，因此混合必须是 `(SRC_ALPHA, ONE_MINUS_SRC_ALPHA)`；
+2. 直通 alpha 的 gutter 存的是 `0,0,0`，一旦被双线性过滤（GL `GL_LINEAR`、
+   `Canvas.drawBitmap` 缩放、`Bitmap.createScaledBitmap`），RGB 与 A **分别插值**，
+   黑色就被平均进半透明描边 —— 这就是「接缝黑边」的物理来源。
+
+> 不能靠「改成预乘混合」来躲：那会让所有半透明部件（纱/翅膀/发梢）整体变暗。
+
+### 13.2 修复
+
+| 位置 | 改动 |
+| --- | --- |
+| `util/unity/AlphaBleed.kt` | **边缘颜色扩散**：把不透明邻居的颜色渗进全透明像素，alpha 保持 0。滚动三行快照实现，额外内存只有 `3 × width` 个 int（4K 图集整图 copy 要 64MB，弱机必炸） |
+| `util/unity/ArgbPngWriter.kt` | 直通 alpha PNG 落盘：`setPremultiplied(false)` + `setPixels`，否则 `Bitmap.compress` 会把补好的透明像素 RGB 乘成 0，扩散白做；超过 8M 像素时跳过扩散以免临时数组顶爆内存 |
+| `util/unity/UnityTextureExtractor.kt` | 贴图 PNG 改用上面的写法（图集页、Live2D 贴图、过场图共用） |
+| `util/unity/MeshRasterizer.kt` | ① 三角形覆盖判定从固定重心阈值改为**像素空间外扩半像素**（碎片越小阈值越大，旧实现下小碎片几乎不外扩，交界处会漏像素）；② 输出后做 2 轮边缘颜色扩散 |
+| `util/gameimport/PaintingComposer.kt` | 合成立绘写盘同样走直通 alpha + 扩散 |
+| `ui/components/SpineSdView.kt` | 混合约定显式化为**非预乘**，并把「图集页是否已扩散」打进日志（`已扩散 gutter=…` / 未扩散则提示重新导入） |
+| `GamePipelineVersions` | SPINE 4→5、PAINTING 4→5：旧产物的 gutter 是纯黑，必须重解包才会重新做扩散 |
+
+### 13.3 验证
+
+JVM 单测（`app/src/test/java/com/azurlane/blyy/util/unity/`）：
+
+- `AlphaBleedTest`：只染透明像素、不改 alpha、多轮扩散、单轮不拖尾；
+- `MeshRasterizerSeamTest`：两片碎片**不共边**（差 0.7px）时，输出里不存在任何
+  半透明列 —— 旧实现会留下一条 1px 的透明缝；
+- `PaintingMeshAlphaRealDataTest`（真实资源包 + ASTC 软件解码 + 真实 Mesh）：
+  关闭扩散时「紧贴轮廓的透明像素」RGB 全为 0（对照组），开启后有上万级像素
+  带上邻居颜色；两份真实立绘（`dashan_3_rw_tex` 2047×1931、`changshehao_n_tex` 2016×1504）
+  整图无可见接缝。
+

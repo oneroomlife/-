@@ -89,12 +89,9 @@ internal object UnityTextureExtractor {
         val limit = if (maxSide <= 0) 0 else maxSide
         val bitmap = decode(stream, texture, limit)
         try {
-            outFile.parentFile?.mkdirs()
-            outFile.outputStream().buffered().use { stream ->
-                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                    throw IOException("贴图 ${texture.name} 编码 PNG 失败")
-                }
-            }
+            // 直通 alpha 落盘 + 边缘颜色扩散：图集分区之间的透明像素若保留 RGB=0，
+            // 渲染时被双线性采样就会把黑色插进轮廓（用户看到的「接缝黑边」）。
+            ArgbPngWriter.write(bitmap, outFile)
             return bitmap.width to bitmap.height
         } finally {
             if (!bitmap.isRecycled) bitmap.recycle()
