@@ -236,12 +236,12 @@ dependencies {
      *  而 SharedLibraryLoader.load() 在 Android 上调用 System.loadLibrary("gdx")
      *  要求 libgdx.so 必须在 APK 的 lib/<abi>/ 中。
      *  因此用 extractGdxNatives 任务在 build 时把 .so 解压到 generated jniLibs 源集。 */
-implementation(libs.spine.libgdx)
-// Spine 4.x 运行时（重定位到 spine4.* 的 spine-libgdx 4.3.5，见 tools/spine4/README.md）：
-// 游戏 2026-12 客户端开始下发 Spine 4.3.23 的 SD 小人与动态皮肤，3.8 运行时读不了，
-// 且两套运行时同包名无法共存，因此这份 jar 的类全部在 `spine4.` 包下。
-implementation(files("libs/spine4-libgdx-4.3.5.jar"))
-implementation(libs.libgdx.core)
+    implementation(libs.spine.libgdx)
+    // Spine 4.x 运行时（重定位到 spine4.* 的 spine-libgdx 4.3.5，见 tools/spine4/README.md）：
+    // 游戏 2026-12 客户端开始下发 Spine 4.3.23 的 SD 小人与动态皮肤，3.8 运行时读不了，
+    // 且两套运行时同包名无法共存，因此这份 jar 的类全部在 `spine4.` 包下。
+    implementation(files("libs/spine4-libgdx-4.3.5.jar"))
+    implementation(libs.libgdx.core)
     implementation(libs.libgdx.backend.android)
     implementation("com.badlogicgames.gdx:gdx-platform:${libs.versions.libgdx.get()}:natives-arm64-v8a")
     implementation("com.badlogicgames.gdx:gdx-platform:${libs.versions.libgdx.get()}:natives-armeabi-v7a")
