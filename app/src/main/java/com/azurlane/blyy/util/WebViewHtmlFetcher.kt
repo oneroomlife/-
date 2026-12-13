@@ -112,7 +112,38 @@ object WebViewHtmlFetcher {
         suspendCancellableCoroutine { cont ->
             mainHandler.post {
                 var webView: WebView? = null
-                var finished = false
+
+                /**
+                 * 一次性收敛闸门。
+                 *
+                 * 历史 bug（线上闪退 / `crash-20261213-*.txt`）：
+                 * `onPageFinished` 在重定向/SPA 二次导航时会**被调用多次**，旧实现每次都
+                 * `postDelayed { extractHtml(...) }`，而 `finished` 标志要等 `extractHtml`
+                 * 的 evaluateJavascript 回调里才置位 —— 两次回调都通过了 `!finished` 判断，
+                 * 随后先后 `cont.resume(html)`，第二次抛
+                 * `IllegalStateException: Already resumed, but proposed with update <html …>`，
+                 * 直接把主线程打挂。页面已渲染完、用户正停留在图鉴页时最容易命中
+                 * （图鉴刷新/网页兜底在后台跑）。真机崩溃报告里异常消息带着整页 HTML。
+                 *
+                 * 现在所有收敛路径（成功 / 空内容 / 加载错误 / HTTP 错误 / 超时 / 取消）
+                 * 都必须经过 [settle]，由 CAS 保证 continuation 只被 resume 一次；
+                 * 取 HTML 这一步也只允许调度一次（[extractScheduled]）。
+                 */
+                val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+                var extractScheduled = false
+
+                /** 唯一的收敛出口：先占坑再 resume，重复调用直接丢弃 */
+                fun settle(html: String?, error: Throwable?) {
+                    if (!settled.compareAndSet(false, true)) return
+                    cleanup(webView)
+                    // withTimeout 先到 / 协程已取消：此时再 resume 同样会抛异常，直接放弃
+                    if (cont.isCompleted) return
+                    when {
+                        error != null -> cont.resumeWithException(error)
+                        !html.isNullOrEmpty() -> cont.resume(html)
+                        else -> cont.resumeWithException(IllegalStateException("渲染后 HTML 为空"))
+                    }
+                }
 
                 try {
                     @SuppressLint("SetJavaScriptEnabled")
@@ -134,45 +165,29 @@ object WebViewHtmlFetcher {
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
+                                // 已收敛或已排过提取：重定向/二次导航造成的重复回调直接忽略
+                                if (settled.get() || extractScheduled) return
                                 // gamekee.com 新版 SPA 不会根据 URL 的 ?tab=N 参数自动切换侧边栏 tab，
                                 // 需要主动注入 JS 点击对应的 .nav-sidebar-item 元素触发内容渲染。
                                 // 否则语音/立绘内容不会出现在 DOM 中。
                                 clickSidebarTabIfNeeded(view, url)
 
                                 if (contentSelector != null && view != null) {
+                                    extractScheduled = true
                                     // 动态内容检测：轮询检测目标内容是否渲染完成
                                     // 一旦检测到立即提取 HTML，大幅缩短等待时间
                                     waitForContentAndExtract(
-                                        view, contentSelector, waitMs
+                                        view, contentSelector, waitMs,
+                                        isCancelled = { settled.get() }
                                     ) { html ->
-                                        if (!finished && !cont.isCompleted) {
-                                            finished = true
-                                            cleanup(webView)
-                                            if (html.isNotEmpty()) {
-                                                cont.resume(html)
-                                            } else {
-                                                cont.resumeWithException(
-                                                    IllegalStateException("渲染后 HTML 为空")
-                                                )
-                                            }
-                                        }
+                                        settle(html, null)
                                     }
                                 } else {
+                                    extractScheduled = true
                                     // 无内容检测器：固定等待（原始逻辑）
                                     mainHandler.postDelayed({
-                                        if (!finished && !cont.isCompleted) {
-                                            extractHtml(view) { html ->
-                                                finished = true
-                                                cleanup(webView)
-                                                if (html.isNotEmpty()) {
-                                                    cont.resume(html)
-                                                } else {
-                                                    cont.resumeWithException(
-                                                        IllegalStateException("渲染后 HTML 为空")
-                                                    )
-                                                }
-                                            }
-                                        }
+                                        if (settled.get()) return@postDelayed
+                                        extractHtml(view) { html -> settle(html, null) }
                                     }, waitMs)
                                 }
                             }
@@ -206,10 +221,9 @@ object WebViewHtmlFetcher {
                             ) {
                                 super.onReceivedError(view, request, error)
                                 // 仅处理主帧错误，子资源错误不影响整体
-                                if (request?.isForMainFrame == true && !finished && !cont.isCompleted) {
-                                    finished = true
-                                    cleanup(webView)
-                                    cont.resumeWithException(
+                                if (request?.isForMainFrame == true) {
+                                    settle(
+                                        null,
                                         RuntimeException("WebView 加载错误: ${error?.description}")
                                     )
                                 }
@@ -222,10 +236,9 @@ object WebViewHtmlFetcher {
                             ) {
                                 super.onReceivedHttpError(view, request, errorResponse)
                                 // 仅处理主帧 HTTP 错误
-                                if (request?.isForMainFrame == true && !finished && !cont.isCompleted) {
-                                    finished = true
-                                    cleanup(webView)
-                                    cont.resumeWithException(
+                                if (request?.isForMainFrame == true) {
+                                    settle(
+                                        null,
                                         RuntimeException("HTTP 错误: ${errorResponse?.statusCode}")
                                     )
                                 }
@@ -237,13 +250,12 @@ object WebViewHtmlFetcher {
 
                     webView.loadUrl(url)
                 } catch (e: Exception) {
-                    cleanup(webView)
-                    if (!cont.isCompleted) {
-                        cont.resumeWithException(e)
-                    }
+                    settle(null, e)
                 }
 
                 cont.invokeOnCancellation {
+                    // 超时/取消：先占坑，让后续 evaluateJavascript 回调失去收敛权
+                    settled.set(true)
                     cleanup(webView)
                 }
             }
@@ -271,6 +283,7 @@ object WebViewHtmlFetcher {
         webView: WebView,
         contentSelector: String,
         maxWaitMs: Long,
+        isCancelled: () -> Boolean = { false },
         onReady: (String) -> Unit
     ) {
         var elapsed = 0L
@@ -278,6 +291,8 @@ object WebViewHtmlFetcher {
         val escapedSelector = contentSelector.replace("\\", "\\\\").replace("'", "\\'")
 
         fun check() {
+            // 已收敛（成功/失败/取消）就别再碰 WebView：它此时已经被 cleanup() destroy
+            if (isCancelled()) return
             val js = """
                 (function(){
                     try { return document.querySelectorAll('$escapedSelector').length; }
@@ -285,6 +300,7 @@ object WebViewHtmlFetcher {
                 })();
             """.trimIndent()
             webView.evaluateJavascript(js) { result ->
+                if (isCancelled()) return@evaluateJavascript
                 val count = result?.removeSurrounding("\"")?.toIntOrNull() ?: 0
                 if (count > 0) {
                     // 内容已就绪，立即提取 HTML
