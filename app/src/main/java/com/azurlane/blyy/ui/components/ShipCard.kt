@@ -410,12 +410,37 @@ private fun ShipImage(
     val customFile = remember(shipName, archiveType, avatarRevision) {
         com.azurlane.blyy.util.CustomAvatarManager.resolveFile(context, shipName, archiveType)
     }
+    /**
+     * 是否需要裁掉透明留白。
+     *
+     * 只针对「星原档案的网络缩略图」：船坞/学生用的是打包进 APK 的满幅头像，
+     * 本地 assets 与自定义头像都不该被再次裁剪。
+     */
+    val needsTrim = archiveType == com.azurlane.blyy.viewmodel.ArchiveType.AZUR.name &&
+        effectiveAvatar.startsWith("http", ignoreCase = true)
     val request = remember(effectiveAvatar, customFile?.lastModified()) {
         ImageRequest.Builder(context)
             .data(effectiveAvatar)
             .apply {
                 customFile?.let {
                     memoryCacheKey("${it.absolutePath}#rev${it.lastModified()}")
+                }
+                // 星原档案（gamekee v3）的缩略图带着大片透明留白（实测 572×708，
+                // 内容只占 x=62..475 / y=141..649）：直接用 ContentScale.Crop 会把
+                // 「人像占一半、上下透出卡片底色」的图像塞进 0.75 卡片，也就是
+                // 用户看到的「角色图片和卡片不适配」。这里先按 alpha 裁掉留白再显示。
+                //
+                // 只对「网络源 + 非自定义头像」生效：
+                // - 本地 assets（船坞/学生）本来就是满幅头像，裁了只会多一次重编码；
+                // - 自定义头像走用户自己裁好的文件，不能被再次裁剪。
+                if (needsTrim && customFile == null) {
+                    transformations(com.azurlane.blyy.util.TrimTransparentEdgesTransformation())
+                    // 硬件位图读不到像素，变换会被跳过
+                    allowHardware(false)
+                    // 按原图解码：先按卡片尺寸解码再裁留白，等于「缩小 → 裁剪 → 又放大」，
+                    // 人物边缘会糊一次。星原缩略图本身只有 572×708（解码 1.6MB），
+                    // 只有可见卡片会真正解码，代价可接受。
+                    size(coil.size.Size.ORIGINAL)
                 }
             }
             .crossfade(true)

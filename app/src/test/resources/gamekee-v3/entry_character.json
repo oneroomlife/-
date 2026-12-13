@@ -1,0 +1,1238 @@
+{
+  "canonicalPath": "/azur/codex/hkkhvf",
+  "legacyPath": "/azur/t1",
+  "page": "catalog",
+  "gameKey": "azur",
+  "domain": "azur",
+  "catalogKey": "catalog_0523c133016a46db86ca7911f01baaf7",
+  "targetId": "1",
+  "legacyRoute": "t1",
+  "entry": {
+    "shortPath": "/6z0kb4",
+    "catalog": {
+      "adapterKey": "generic-json-v1",
+      "catalogKey": "catalog_0523c133016a46db86ca7911f01baaf7",
+      "detailPrefix": "t",
+      "displayMode": "standalone",
+      "listPath": "/azur/database/d9rrzj",
+      "name": "角色图鉴",
+      "templateRef": "manual-575dff62134d4a589284fd1b/characters"
+    },
+    "summary": {
+      "_mappedContentHash": "25d34f702f958caff539e8830f8d5ac3252aed63685a3eae563c0720c5d9f94d",
+      "_mappedContentVersion": "1",
+      "_mappedContractHash": "f7170d7e0424fbfcb596403f2397615b682f0643f445a360b6fd4f91258a2186",
+      "_sourceDirectoryHash": "5e43d18b87fb5361c4813dd0a1e128ce2c5bbccfaeb636f8778048a7a9d7a8d3",
+      "businessId": "hkkhvf",
+      "description": "「又到了桃花开的季节…让我来看看大家最近都有什么心事吧！」借着树上纷乱的花影，少女遮掩着身形，伸手摘下淡粉色的信笺。\n虽说尚在修行之中，但既然被称颂为「狐仙」，就要好好回应大家的心愿才行——纵有缘深缘浅，也不妨她最爱圆满人间。",
+      "id": "1",
+      "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/74e188140ba0.png",
+      "name": "涂山小玉",
+      "sourceId": "101010"
+    },
+    "detail": {
+      "_studioImport": 1,
+      "_studioResourceHashes": {},
+      "asoraGifts": [
+        {
+          "description": "",
+          "exp": "120",
+          "id": "110003",
+          "ideal": false,
+          "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/cdae52af1da6.png",
+          "matchingTags": 1,
+          "name": "手捧花束"
+        }
+      ],
+      "asoraGlossary": {
+        "光印记": "根据持有的光印记枚数，每5秒的下一次攻击，额外造成少量超限伤害。\n根据消耗的光印记枚数，对目标造成1次光超限伤害，并额外造成少量真实伤害。",
+        "破韧值": "提高对架势槽造成的伤害，属性值越高，对架势槽造成的伤害越高。",
+        "超限会心率": "提高超限伤害的暴击率，属性值越高，超限伤害的暴击率越高。暴击时，该次超限伤害变为2倍。",
+        "超限强度": "提高超限伤害。属性值越高，超限伤害增幅越显著；同时，小幅提高非超限伤害。",
+        "风印记": "根据持有的风印记枚数，少量提高全队星决技的星决蓄能恢复效率。\n根据消耗的风印记枚数，对目标造成1次风超限伤害，自身恢复少量星决蓄能。"
+      },
+      "asoraProfile": [
+        {
+          "icon": "",
+          "label": "武器类型",
+          "value": "双刀"
+        },
+        {
+          "icon": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/c754dfd3c5f4.png",
+          "label": "所属",
+          "value": "青华乡"
+        },
+        {
+          "icon": "",
+          "label": "种族",
+          "value": "狐人族"
+        },
+        {
+          "icon": "",
+          "label": "生日",
+          "value": "3月17日"
+        },
+        {
+          "icon": "",
+          "label": "时装日期",
+          "value": "2026.11.26"
+        },
+        {
+          "icon": "",
+          "label": "战斗特色",
+          "value": "爆发输出 / 印记超限 / 重击伤害"
+        }
+      ],
+      "asoraSkillCosts": {
+        "10101001": [
+          {
+            "materials": [
+              {
+                "amount": "2000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 2
+          },
+          {
+            "materials": [
+              {
+                "amount": "5000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 3
+          },
+          {
+            "materials": [
+              {
+                "amount": "8000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 4
+          },
+          {
+            "materials": [
+              {
+                "amount": "12000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 5
+          },
+          {
+            "materials": [
+              {
+                "amount": "15000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 6
+          },
+          {
+            "materials": [
+              {
+                "amount": "20000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 7
+          },
+          {
+            "materials": [
+              {
+                "amount": "30000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 8
+          },
+          {
+            "materials": [
+              {
+                "amount": "45000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 9
+          },
+          {
+            "materials": [
+              {
+                "amount": "60000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 10
+          },
+          {
+            "materials": [
+              {
+                "amount": "80000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 11
+          },
+          {
+            "materials": [
+              {
+                "amount": "150000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 12
+          },
+          {
+            "materials": [],
+            "nextLevel": 13
+          }
+        ],
+        "10101012": [
+          {
+            "materials": [
+              {
+                "amount": "2000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 2
+          },
+          {
+            "materials": [
+              {
+                "amount": "5000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 3
+          },
+          {
+            "materials": [
+              {
+                "amount": "8000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 4
+          },
+          {
+            "materials": [
+              {
+                "amount": "12000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 5
+          },
+          {
+            "materials": [
+              {
+                "amount": "15000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 6
+          },
+          {
+            "materials": [
+              {
+                "amount": "20000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 7
+          },
+          {
+            "materials": [
+              {
+                "amount": "30000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 8
+          },
+          {
+            "materials": [
+              {
+                "amount": "45000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 9
+          },
+          {
+            "materials": [
+              {
+                "amount": "60000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 10
+          },
+          {
+            "materials": [
+              {
+                "amount": "80000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 11
+          },
+          {
+            "materials": [
+              {
+                "amount": "150000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 12
+          },
+          {
+            "materials": [],
+            "nextLevel": 13
+          }
+        ],
+        "10101013": [
+          {
+            "materials": [
+              {
+                "amount": "2000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 2
+          },
+          {
+            "materials": [
+              {
+                "amount": "5000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 3
+          },
+          {
+            "materials": [
+              {
+                "amount": "8000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 4
+          },
+          {
+            "materials": [
+              {
+                "amount": "12000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 5
+          },
+          {
+            "materials": [
+              {
+                "amount": "15000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 6
+          },
+          {
+            "materials": [
+              {
+                "amount": "20000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 7
+          },
+          {
+            "materials": [
+              {
+                "amount": "30000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 8
+          },
+          {
+            "materials": [
+              {
+                "amount": "45000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 9
+          },
+          {
+            "materials": [
+              {
+                "amount": "60000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 10
+          },
+          {
+            "materials": [
+              {
+                "amount": "80000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 11
+          },
+          {
+            "materials": [
+              {
+                "amount": "150000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 12
+          },
+          {
+            "materials": [],
+            "nextLevel": 13
+          }
+        ],
+        "10101021": [
+          {
+            "materials": [
+              {
+                "amount": "2000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 2
+          },
+          {
+            "materials": [
+              {
+                "amount": "5000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 3
+          },
+          {
+            "materials": [
+              {
+                "amount": "8000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 4
+          },
+          {
+            "materials": [
+              {
+                "amount": "12000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 5
+          },
+          {
+            "materials": [
+              {
+                "amount": "15000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 6
+          },
+          {
+            "materials": [
+              {
+                "amount": "20000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 7
+          },
+          {
+            "materials": [
+              {
+                "amount": "30000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 8
+          },
+          {
+            "materials": [
+              {
+                "amount": "45000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 9
+          },
+          {
+            "materials": [
+              {
+                "amount": "60000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 10
+          },
+          {
+            "materials": [
+              {
+                "amount": "80000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 11
+          },
+          {
+            "materials": [
+              {
+                "amount": "150000",
+                "id": "2",
+                "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+                "name": "尤尼"
+              }
+            ],
+            "nextLevel": 12
+          },
+          {
+            "materials": [],
+            "nextLevel": 13
+          }
+        ],
+        "10101061": [
+          {
+            "materials": [],
+            "nextLevel": 2
+          }
+        ]
+      },
+      "asoraVoices": [
+        {
+          "audio": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/audio/f2dc16523e65.ogg",
+          "content": "我叫涂山小玉，是来自青华乡的狐狸，也是涂山氏的后人——虽然在镜花洲的传说故事里大家都称我为守护缘分的狐仙，但要成为真正的大狐仙，我还需要更多的修行…与你的相遇，一定也是命定的因缘吧！",
+          "text": "自我介绍",
+          "voiceKey": "10101001"
+        },
+        {
+          "audio": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/audio/e99af3248dc9.ogg",
+          "content": "世间百业，因果相续。",
+          "text": "详情·1",
+          "voiceKey": "10101002"
+        }
+      ],
+      "azurAnnotations": [
+        {
+          "color": "#d2915d",
+          "description": "根据持有的风印记枚数，少量提高全队星决技的星决蓄能恢复效率。\n根据消耗的风印记枚数，对目标造成1次风超限伤害，自身恢复少量星决蓄能。",
+          "icon": {
+            "height": 36,
+            "path": "assets/images/tex_icon_skilldesc_wind.png",
+            "url": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/72796cee49ac.png",
+            "width": 36
+          },
+          "id": 1,
+          "name": "风印记",
+          "runs": [
+            {
+              "color": "#d2915d",
+              "end": 8,
+              "start": 5
+            },
+            {
+              "color": "#d2915d",
+              "end": 39,
+              "start": 36
+            }
+          ]
+        }
+      ],
+      "azurGrowth": {
+        "min_level": 1,
+        "max_level": 100
+      },
+      "azurIcons": {
+        "materials": {
+          "10-2": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/278c76e4c8be.png",
+          "10-700": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/ea6d4df3dd85.png"
+        }
+      },
+      "azurMedia": {
+        "portrait": {
+          "bounds": [
+            1072,
+            1010,
+            2041,
+            1993
+          ],
+          "height": 4096,
+          "path": "assets/images/tex_icon_hero_bgfull_101010__z81.png",
+          "url": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/02b09bf371f6.png",
+          "width": 4096
+        },
+        "images": [
+          {
+            "height": 708,
+            "path": "assets/images/tex_icon_hero_l_101010.png",
+            "url": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/cc8e11928fbb.png",
+            "width": 572
+          },
+          {
+            "height": 1900,
+            "path": "assets/images/tex_icon_hero_get_101010.png",
+            "url": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/5b86d656be73.png",
+            "width": 2600
+          },
+          {
+            "height": 708,
+            "path": "assets/images/tex_icon_hero_l_grade_101010.png",
+            "url": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/9302f12b33ee.png",
+            "width": 572
+          }
+        ],
+        "model": {
+          "action_file": {
+            "path": "assets/role-actions/101010.glb",
+            "url": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/model/93cbe61bee94.glb"
+          },
+          "animations": [
+            "待机",
+            "详情入场",
+            "角色详情",
+            "星赐页面",
+            "装备页面"
+          ],
+          "expressions": [
+            {
+              "id": "happy",
+              "name": "开心"
+            },
+            {
+              "id": "sad",
+              "name": "伤心"
+            },
+            {
+              "id": "angry",
+              "name": "生气"
+            },
+            {
+              "id": "amazed",
+              "name": "惊讶"
+            },
+            {
+              "id": "shy",
+              "name": "害羞"
+            },
+            {
+              "id": "angry_02",
+              "name": "生气（二）"
+            }
+          ],
+          "format": "glb",
+          "path": "assets/models/101010.glb",
+          "url": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/model/728b49d147fc.glb"
+        }
+      },
+      "azurSections": [
+        {
+          "fields": {
+            "主属性": "风属性",
+            "副属性": "光属性",
+            "战斗定位": "猛攻",
+            "战斗特色": [
+              "爆发输出",
+              "印记超限",
+              "重击伤害"
+            ],
+            "所属": "青华乡",
+            "武器类型": "双刀",
+            "生日": "3月17日",
+            "种族": "狐人族",
+            "稀有度": "5星"
+          },
+          "id": "profile",
+          "quote": "缘分其实是很不讲道理的，有时候需要你不顾一切牢牢抓紧，但有时候它又会因为你抓得太紧而悄悄溜走！你问我到底要怎么做？这个嘛…我觉得星临者只需要珍惜当下就好哦！",
+          "text": "「又到了桃花开的季节…让我来看看大家最近都有什么心事吧！」借着树上纷乱的花影，少女遮掩着身形，伸手摘下淡粉色的信笺。\n虽说尚在修行之中，但既然被称颂为「狐仙」，就要好好回应大家的心愿才行——纵有缘深缘浅，也不妨她最爱圆满人间。",
+          "title": "角色资料"
+        },
+        {
+          "id": "level-stats",
+          "level_stats": {
+            "attributes": [
+              {
+                "id": 5,
+                "name": "生命",
+                "values": [
+                  254,
+                  274
+                ]
+              },
+              {
+                "id": 1,
+                "name": "攻击",
+                "values": [
+                  55,
+                  59
+                ]
+              },
+              {
+                "id": 3,
+                "name": "防御",
+                "values": [
+                  3,
+                  4
+                ]
+              },
+              {
+                "id": 230,
+                "name": "破韧值",
+                "value": 375
+              },
+              {
+                "id": 7,
+                "name": "暴击率",
+                "unit": "%",
+                "value": 5
+              },
+              {
+                "id": 229,
+                "name": "超限强度",
+                "values": [
+                  14,
+                  16
+                ]
+              }
+            ],
+            "max_level": 100,
+            "min_level": 1
+          },
+          "text": "角色基础属性。突破、定弦、装备等加成另计。",
+          "title": "等级属性"
+        }
+      ],
+      "azurStarIcon": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/3d0e5cb1979e.png",
+      "bonuses": [],
+      "card": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/02b09bf371f6.png",
+      "catalogDisplay": {
+        "coverPalette": {
+          "accent": "hsl(315 37% 68%)",
+          "base": "hsl(315 16% 8%)",
+          "end": "hsl(315 25% 19%)",
+          "glow": "hsl(315 37% 30%)"
+        },
+        "model": {
+          "character": {
+            "brightness": 1,
+            "contrast": 0.9800000190734863,
+            "customLightDir": 0.44999998807907104,
+            "hairCustomLightDir": 0.30000001192092896,
+            "mainLightColorAffect": 1.2999999523162842,
+            "master": [
+              [
+                0,
+                0,
+                0,
+                1
+              ],
+              [
+                0.6830769181251526,
+                0.7419594526290894,
+                1,
+                1
+              ],
+              [
+                1,
+                1,
+                1,
+                0
+              ]
+            ],
+            "outlineFovAdjust": 1.7000000476837158,
+            "outlineWidthDistance": [
+              0.5,
+              1.5,
+              4,
+              10
+            ],
+            "outlineWidthValue": [
+              0.6000000238418579,
+              0.3499999940395355,
+              0.20000000298023224,
+              0.10000000149011612
+            ],
+            "saturation": 1
+          },
+          "default": {
+            "sun": {
+              "color": [
+                0.980998158454895,
+                0.9433676600456238,
+                0.9074216485023499
+              ],
+              "direction": [
+                0.7870945664297276,
+                -0.5000000098622746,
+                -0.3612231078357594
+              ],
+              "intensity": 2.9000000953674316
+            },
+            "wind": {
+              "direction": [
+                -0.4137840800647124,
+                0,
+                0.9103750518797182
+              ],
+              "frequency": 0.5,
+              "pulse": 1,
+              "strength": 1
+            }
+          },
+          "framing": {
+            "largeHeight": 0.5,
+            "largeWidth": 0.54
+          },
+          "lighting": {
+            "character": {
+              "lightColorCh": [
+                1,
+                0.7568303942680359,
+                0.60126131772995
+              ],
+              "lowerbound": [
+                0.33725491166114807,
+                0.42352941632270813,
+                0.7490196228027344
+              ],
+              "upperbound": [
+                1.8443026542663574,
+                0.9326829314231873,
+                0.5455868244171143
+              ]
+            },
+            "fog": {
+              "fogDensity": 1.5,
+              "fogInscatteringColor": [
+                0.4060863256454468,
+                0.5425058603286743,
+                0.8090000152587891
+              ]
+            },
+            "sky": {
+              "groundColor": [
+                0.23281501233577728,
+                0.5416949987411499,
+                0.5609999895095825
+              ],
+              "horizonTint": [
+                0.3917568624019623,
+                0.6880353093147278,
+                0.9843137264251709
+              ],
+              "zenithTint": [
+                0.30980390310287476,
+                0.5385621786117554,
+                0.9960784316062927
+              ]
+            },
+            "sun": {
+              "color": [
+                1,
+                0.7987568378448486,
+                0.3373953104019165
+              ],
+              "direction": [
+                -0.8269593689194762,
+                -0.5313008109366976,
+                0.18400448487553017
+              ],
+              "intensity": 2.2277274131774902
+            },
+            "wind": {
+              "direction": [
+                -0.6916012803037982,
+                0,
+                0.7222794951278538
+              ],
+              "frequency": 0.5,
+              "pulse": 1,
+              "strength": 1
+            }
+          },
+          "outdoor": {
+            "contrast": 10,
+            "scene": "pre_forestgarden_ui_01/scene.json",
+            "shadowStrength": 0.5690555572509766,
+            "tonemappingMode": 5
+          },
+          "resourceVersions": {
+            "101003": "5d14f56d34cdd16a",
+            "101007": "8b233b0dff4432ba",
+            "101008": "334de48f3cb5ff25",
+            "101010": "728b49d147fcf53e",
+            "101014": "17ee6d7e02270429",
+            "102001": "567d37f66429c616",
+            "103002": "e1899fd88180b20c",
+            "107001": "4b535766ef38ace3",
+            "107002": "f2c639253ad7ddcd",
+            "107003": "f7f43fca33f504fd",
+            "108001": "7ebe1084b9f356f1",
+            "108002": "cf52d1a1e16fa135",
+            "108003": "79cc11cd711d050a",
+            "108005": "9ce102e3260b4ac4",
+            "109001": "e6b7c47c920f430c",
+            "109002": "0c7009aadc7f923d",
+            "111001": "5e11864b0744d830",
+            "112001": "d494c823874c9689",
+            "112002": "4d499626ebff3ad2",
+            "199001": "40da7ae56a8c8b70",
+            "199003": "cc22ae8016202ebc",
+            "199008": "488429e577330b9f"
+          },
+          "weather": {
+            "character": {
+              "lightColorCh": [
+                1,
+                0.9686274528503418,
+                0.9019607901573181
+              ],
+              "lowerbound": [
+                0.33725491166114807,
+                0.42352941632270813,
+                0.7490196228027344
+              ],
+              "upperbound": [
+                1.8443026542663574,
+                1.5350677967071533,
+                1.1795659065246582
+              ]
+            },
+            "fog": {
+              "fogDensity": 1,
+              "fogInscatteringColor": [
+                0.5612583160400391,
+                0.845930814743042,
+                1.2444722652435303
+              ]
+            },
+            "sky": {
+              "groundColor": [
+                0.24102488160133362,
+                0.5380005240440369,
+                0.451193630695343
+              ],
+              "horizonTint": [
+                0.6411770582199097,
+                0.7433115243911743,
+                0.854902982711792
+              ],
+              "zenithTint": [
+                0.41206490993499756,
+                0.6218302845954895,
+                0.854902982711792
+              ]
+            },
+            "sun": {
+              "color": [
+                1.3107353448867798,
+                1.2900021076202393,
+                1.2751483917236328
+              ],
+              "direction": [
+                -0.6006582035329251,
+                -0.7533456795226338,
+                -0.2677312265560001
+              ],
+              "intensity": 1.100000023841858
+            },
+            "wind": {
+              "direction": [
+                0,
+                0,
+                1
+              ],
+              "frequency": 0.5,
+              "pulse": 1,
+              "strength": 1
+            }
+          }
+        },
+        "releaseDate": "2026.11.26",
+        "template": {
+          "coverAssets": {
+            "chibiIcon": "",
+            "costumePortraits": {
+              "Galahad_Bunny": ""
+            },
+            "elementLight": "",
+            "fullBodyIcon": ""
+          },
+          "gameplayIcons": {
+            "inline": {},
+            "terms": {}
+          },
+          "skillTagIcons": {
+            "all": "",
+            "ap": "",
+            "cooldown": "",
+            "melee": "",
+            "range": "",
+            "us": ""
+          }
+        }
+      },
+      "combatNote": "",
+      "description": "「又到了桃花开的季节…让我来看看大家最近都有什么心事吧！」借着树上纷乱的花影，少女遮掩着身形，伸手摘下淡粉色的信笺。\n虽说尚在修行之中，但既然被称颂为「狐仙」，就要好好回应大家的心愿才行——纵有缘深缘浅，也不妨她最爱圆满人间。",
+      "forms": [
+        {
+          "actions": [],
+          "fallback": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/02b09bf371f6.png",
+          "head": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/cc8e11928fbb.png",
+          "id": "default",
+          "name": ""
+        }
+      ],
+      "gameId": "azur",
+      "head": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/cc8e11928fbb.png",
+      "hwModels": [],
+      "hwPortraits": {
+        "default": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/cc8e11928fbb.png"
+      },
+      "icon": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/cc8e11928fbb.png",
+      "id": 1,
+      "kicker": "角色图鉴",
+      "latin": "",
+      "maxLevel": 100,
+      "name": "涂山小玉",
+      "passives": [],
+      "quotes": [],
+      "schemaVersion": 1,
+      "skills": [
+        {
+          "icon": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/47ada5dac1df.png",
+          "id": "10101001",
+          "name": "画扇春",
+          "ranks": [
+            "【普攻】至多五段多段攻击，对敌方造成358%攻击力的风属性伤害。普攻第五段命中敌方时，获得1枚风印记。\n拥有「与君结缘」效果时，普攻变为三段攻击，对敌方造成380%攻击力的风属性伤害。攻击时，自身韧性效果提升1级。\n\n【重击】对敌方造成145%攻击力的风属性伤害。每击命中敌方时，获得5点「缘结值」。「缘结值」满100点后，自身获得「与君结缘」效果，持续10秒。该效果下，重击变为强化重击，且不再获得「缘结值」。获得2枚风印记。保持长按攻击键可自动连续施放重击。\n施放强化重击时，对敌方造成135%攻击力的风属性伤害。\n在普攻最后一段、星鸣技后长按攻击键，可派生特殊重击，造成160%攻击力的风属性伤害，可消耗1枚风印记造成1次超限伤害。命中敌方时，至多获得40点「缘结值」。可派生普攻第三段。\n切换主控角色时不打断该技能施放。\n若拥有「与君结缘」效果，在普攻最后一段、星鸣技、星决技后按攻击键或长按攻击键，均可派生强化特殊重击，造成216%攻击力的风属性伤害，可消耗1枚风印记造成1次超限伤害。攻击时，自身韧性效果提升1级。切换主控角色时不打断该技能施放。保持长按攻击键可自动施放普攻连段且派生强化特殊重击。\n\n【闪击】造成39%攻击力的风属性伤害。\n\n【跃击】造成62%攻击力的风属性伤害。"
+          ],
+          "type": "普通攻击",
+          "upgradeLevels": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ]
+        },
+        {
+          "icon": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/eac7d170f54e.png",
+          "id": "10101012",
+          "name": "落花影",
+          "ranks": [
+            "【星鸣技】对敌方造成300%攻击力的风属性伤害，可消耗1枚光印记，造成1次超限伤害。\n切换主控角色时不打断该技能施放。\n\n【星结合击】造成40%攻击力的风属性伤害。"
+          ],
+          "type": "星鸣技",
+          "upgradeLevels": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ]
+        }
+      ],
+      "sourceId": "101010",
+      "stars": 5,
+      "stats": [
+        {
+          "key": "5",
+          "label": "生命",
+          "scaleWithLevel": false,
+          "value": 254
+        },
+        {
+          "key": "1",
+          "label": "攻击",
+          "scaleWithLevel": false,
+          "value": 55
+        },
+        {
+          "key": "3",
+          "label": "防御",
+          "scaleWithLevel": false,
+          "value": 3
+        },
+        {
+          "key": "230",
+          "label": "破韧值",
+          "scaleWithLevel": false,
+          "value": 375
+        },
+        {
+          "key": "7",
+          "label": "暴击率",
+          "scaleWithLevel": false,
+          "value": 5
+        },
+        {
+          "key": "229",
+          "label": "超限强度",
+          "scaleWithLevel": false,
+          "value": 14
+        }
+      ],
+      "story": "「又到了桃花开的季节…让我来看看大家最近都有什么心事吧！」借着树上纷乱的花影，少女遮掩着身形，伸手摘下淡粉色的信笺。\n虽说尚在修行之中，但既然被称颂为「狐仙」，就要好好回应大家的心愿才行——纵有缘深缘浅，也不妨她最爱圆满人间。\n缘分其实是很不讲道理的，有时候需要你不顾一切牢牢抓紧，但有时候它又会因为你抓得太紧而悄悄溜走！你问我到底要怎么做？这个嘛…我觉得星临者只需要珍惜当下就好哦！",
+      "studioInitial": true,
+      "studioMediaNote": "",
+      "studioNotices": [],
+      "subtitle": "",
+      "theme": "neutral",
+      "traits": [
+        {
+          "icon": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/0756d9174ce6.png",
+          "label": "主属性",
+          "name": "风属性"
+        },
+        {
+          "icon": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/a562498bcef6.png",
+          "label": "副属性",
+          "name": "光属性"
+        },
+        {
+          "icon": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/c171760b8f46.png",
+          "label": "战斗定位",
+          "name": "猛攻"
+        },
+        {
+          "icon": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/c754dfd3c5f4.png",
+          "label": "所属",
+          "name": "青华乡"
+        }
+      ]
+    },
+    "game": {
+      "key": "azur",
+      "name": "蓝色星原旅谣",
+      "icon": "https://cdnimg-v2.gamekee.com/wiki4.0/www/image/62062897mwvrqlsf.webp",
+      "domain": "azur",
+      "status": "active",
+      "genre": "",
+      "coverUrl": "https://cdnimg-v2.gamekee.com/wiki4.0/www/image/62062897mwvrqlsf.webp",
+      "banner": "",
+      "coverPosition": "50% 50%",
+      "summary": "",
+      "collectedAt": "2026-11-25T00:00:00+08:00",
+      "sortOrder": 0,
+      "theme": {},
+      "settings": {
+        "nameTranslations": null
+      },
+      "hot": 0
+    }
+  }
+}

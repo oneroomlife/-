@@ -26,11 +26,27 @@ data class ShipDetail(
     /** 获取方式 */
     val acquire: String = "",
     /** 抓取时间戳（0 = 未知/未抓过） */
-    val fetchedAt: Long = 0L
+    val fetchedAt: Long = 0L,
+
+    // ── 以下字段由「蓝色星原旅谣（gamekee v3）」档案引入 ──
+    // 碧蓝航线的 wiki 详情没有这些结构，默认空值即表示“本档案无此项”，
+    // 因此老缓存（没有这些键的 detailJson）反序列化后仍是空的，不会失效。
+
+    /** 资料栏（所属 / 种族 / 生日 / 武器类型 / 战斗特色 / 主属性 …，顺序以源站为准） */
+    val profile: List<StatRow> = emptyList(),
+    /** 角色故事（详情页正文，`story` 或资料段落正文） */
+    val story: String = "",
+    /** 角色台词（资料段落里的 quote） */
+    val quote: String = "",
+    /** 详情页副标题（源站 kicker，如「角色图鉴」），空则 UI 自行推标题 */
+    val title: String = "",
+    /** 资料段的段名（源站给的是「角色资料」/「奇波资料」），空则 UI 用默认文案 */
+    val profileTitle: String = ""
 ) {
     val isEmpty: Boolean
         get() = cv.isBlank() && illustrator.isBlank() && stats.isEmpty() &&
-            skills.isEmpty() && equipment.isEmpty() && acquire.isBlank()
+            skills.isEmpty() && equipment.isEmpty() && acquire.isBlank() &&
+            profile.isEmpty() && story.isBlank() && quote.isBlank()
 
     /** UI 顶部摘要用：有 CV 时优先展示 CV */
     val subtitle: String

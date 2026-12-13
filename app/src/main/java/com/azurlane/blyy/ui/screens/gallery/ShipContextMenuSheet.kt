@@ -96,7 +96,9 @@ fun ShipContextMenuSheet(
     }
 
     val rarityColor = remember(ship.rarity) { AppColors.Rarity.getRarityColor(ship.rarity) }
-    val isDock = ship.archiveType != "STUDENT"
+    // 只有船坞（碧蓝航线）才有"皮肤立绘选择"与"誓约"两件事；
+    // 之前写成 != STUDENT，第三份档案（星原）接进来后会被误判成船坞
+    val isDock = ship.archiveType == "DOCK"
 
     BlyyBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -149,7 +151,11 @@ fun ShipContextMenuSheet(
                 )
                 QuickAction(
                     icon = if (ship.isFavorite) Icons.Rounded.HeartBroken else Icons.Rounded.Favorite,
-                    label = if (ship.isFavorite) "解除誓约" else "誓约",
+                    label = if (ship.isFavorite) {
+                        if (isDock) "解除誓约" else "取消收藏"
+                    } else {
+                        if (isDock) "誓约" else "收藏"
+                    },
                     accent = if (ship.isFavorite) MaterialTheme.colorScheme.error else AppColors.Favorite.Gold,
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -165,7 +171,7 @@ fun ShipContextMenuSheet(
             CustomSourceCard(
                 icon = Icons.Rounded.Palette,
                 title = "从舰娘立绘选择",
-                description = if (isDock) "挑选 ${ship.name} 的皮肤立绘，自由裁切" else "学生档案暂不支持，可从相册选择",
+                description = if (isDock) "挑选 ${ship.name} 的皮肤立绘，自由裁切" else "该档案没有皮肤立绘，可从相册选择",
                 accent = MaterialTheme.colorScheme.tertiary,
                 enabled = isDock,
                 onClick = {

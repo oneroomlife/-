@@ -1,0 +1,165 @@
+{
+  "catalogKey": "catalog_0523c133016a46db86ca7911f01baaf7",
+  "gameKey": "azur",
+  "items": [
+    {
+      "_mappedContentHash": "25d34f702f958caff539e8830f8d5ac3252aed63685a3eae563c0720c5d9f94d",
+      "_mappedContentVersion": "1",
+      "_mappedContractHash": "f7170d7e0424fbfcb596403f2397615b682f0643f445a360b6fd4f91258a2186",
+      "_sourceDirectoryHash": "5e43d18b87fb5361c4813dd0a1e128ce2c5bbccfaeb636f8778048a7a9d7a8d3",
+      "azurAttributes": [
+        {
+          "icon": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/0756d9174ce6.png",
+          "label": "主属性",
+          "name": "风属性"
+        }
+      ],
+      "azurStars": "5",
+      "businessId": "hkkhvf",
+      "description": "「又到了桃花开的季节…让我来看看大家最近都有什么心事吧！」借着树上纷乱的花影，少女遮掩着身形，伸手摘下淡粉色的信笺。\n虽说尚在修行之中，但既然被称颂为「狐仙」，就要好好回应大家的心愿才行——纵有缘深缘浅，也不妨她最爱圆满人间。",
+      "directoryClassification": [
+        {
+          "key": "rarity",
+          "label": "稀有度",
+          "values": [
+            {
+              "text": "5星",
+              "value": "5星"
+            }
+          ]
+        },
+        {
+          "key": "element",
+          "label": "主属性",
+          "values": [
+            {
+              "text": "风属性",
+              "value": "风属性"
+            }
+          ]
+        },
+        {
+          "key": "role",
+          "label": "定位",
+          "values": [
+            {
+              "text": "猛攻",
+              "value": "猛攻"
+            }
+          ]
+        }
+      ],
+      "id": "1",
+      "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/9302f12b33ee.png",
+      "name": "涂山小玉",
+      "sourceId": "101010",
+      "updatedAt": "2026-11-27T07:40:48Z"
+    },
+    {
+      "_mappedContentHash": "a5c2a485fbe8c322fbcdfea30c398fe9b1fcbb789d07c2ada9d465817f047138",
+      "_mappedContentVersion": "1",
+      "_mappedContractHash": "f7170d7e0424fbfcb596403f2397615b682f0643f445a360b6fd4f91258a2186",
+      "_sourceDirectoryHash": "5617887ad7d5c1fd3099d2fccb4bf00a03849a10ac5dffb3a1ac5ebbb9616326",
+      "azurAttributes": [
+        {
+          "icon": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/7da5875a84c9.png",
+          "label": "主属性",
+          "name": "火属性"
+        }
+      ],
+      "azurStars": "4",
+      "businessId": "hwh60n",
+      "description": "乐观自信、顽皮好动的少女，总能够追寻宝物的气息而至，施展独特的武艺与机关术完成冒险。没有她达不到的目标，如果有，那就再加上一大把鬼点子和钱袋子。",
+      "directoryClassification": [
+        {
+          "key": "rarity",
+          "label": "稀有度",
+          "values": [
+            {
+              "text": "4星",
+              "value": "4星"
+            }
+          ]
+        },
+        {
+          "key": "element",
+          "label": "主属性",
+          "values": [
+            {
+              "text": "火属性",
+              "value": "火属性"
+            }
+          ]
+        },
+        {
+          "key": "role",
+          "label": "定位",
+          "values": [
+            {
+              "text": "增幅",
+              "value": "增幅"
+            }
+          ]
+        }
+      ],
+      "id": "2",
+      "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/bd15202efbeb.png",
+      "name": "寒悠悠",
+      "sourceId": "101003",
+      "updatedAt": "2026-11-27T07:40:48Z"
+    },
+    {
+      "_mappedContentHash": "34560ac6bd1e849c4f70863bddf286d0358b0f0761d6f41158c97b992ead316c",
+      "_mappedContentVersion": "1",
+      "_mappedContractHash": "f7170d7e0424fbfcb596403f2397615b682f0643f445a360b6fd4f91258a2186",
+      "_sourceDirectoryHash": "7d943246d1ed889e602ce64db4dd028a9fd170f56bdb6cac628cd565843838cc",
+      "azurAttributes": [
+        {
+          "icon": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/7da5875a84c9.png",
+          "label": "主属性",
+          "name": "火属性"
+        }
+      ],
+      "azurStars": "4",
+      "businessId": "hx2lmi",
+      "description": "会一些三脚猫功夫的功夫迷帕米，经常光顾镜花洲吉逸楼。\n佩佩的好友，经常受到大家的照顾。似乎有过流浪的经历。",
+      "directoryClassification": [
+        {
+          "key": "rarity",
+          "label": "稀有度",
+          "values": [
+            {
+              "text": "4星",
+              "value": "4星"
+            }
+          ]
+        },
+        {
+          "key": "element",
+          "label": "主属性",
+          "values": [
+            {
+              "text": "火属性",
+              "value": "火属性"
+            }
+          ]
+        },
+        {
+          "key": "role",
+          "label": "定位",
+          "values": [
+            {
+              "text": "增幅",
+              "value": "增幅"
+            }
+          ]
+        }
+      ],
+      "id": "3",
+      "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_0523c133016a46db86ca7911f01baaf7/img/998a59903f72.png",
+      "name": "芃芃",
+      "sourceId": "101007",
+      "updatedAt": "2026-11-27T07:40:48Z"
+    }
+  ]
+}

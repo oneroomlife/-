@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -87,8 +88,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.azurlane.blyy.ui.screens.gallery.AdaptiveGalleryTopBar
+import com.azurlane.blyy.ui.screens.gallery.FacetFilterBottomSheet
 import com.azurlane.blyy.ui.screens.gallery.ModernFilterBottomSheet
-import com.azurlane.blyy.ui.screens.gallery.StudentFilterBottomSheet
 import com.azurlane.blyy.ui.screens.gallery.rememberSearchHistory
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class, FlowPreview::class)
@@ -156,7 +157,9 @@ fun GalleryScreen(
     }
 
     // ── 搜索状态管理 ──
-    var searchInput by rememberSaveable { mutableStateOf(state.searchQuery) }
+    // 以档案为 key：切换档案时输入框随之清空（ViewModel 也会清 searchQuery），
+    // 否则会残留上一个档案的关键词，出现"输入框有字、列表却没筛"的错乱
+    var searchInput by rememberSaveable(state.archiveType) { mutableStateOf("") }
     val searchFocusRequester = remember { FocusRequester() }
     var isSearchFocused by remember { mutableStateOf(false) }
     val searchHistory = rememberSearchHistory()
@@ -230,38 +233,45 @@ fun GalleryScreen(
         }
     }
 
-    // 使用 remember 缓存筛选选项列表，避免每次重组时重复创建
+    // 使用 remember 缓存筛选选项列表，避免每次重组时重复创建。
+    // 学生/星原档案走「数据驱动的多维度筛选」（面板由状态里的 facetCategories 生成），
+    // 这三份传统选项只对船坞有意义，因此其余档案给一份占位值。
     val allFactions = remember(state.archiveType) {
         when (state.archiveType) {
             com.azurlane.blyy.viewmodel.ArchiveType.DOCK ->
                 listOf("全部", "白鹰", "皇家", "重樱", "铁血", "东煌", "撒丁帝国", "北方联合", "自由鸢尾", "维希教廷", "郁金王国", "晶环联盟", "META", "其他", "飓风")
-            com.azurlane.blyy.viewmodel.ArchiveType.STUDENT ->
-                listOf("全部", "蔚蓝档案")
+            else -> listOf("全部")
         }
     }
     val allTypes = remember(state.archiveType) {
         when (state.archiveType) {
             com.azurlane.blyy.viewmodel.ArchiveType.DOCK ->
                 listOf("全部", "前排先锋", "后排主力", "驱逐", "轻巡", "重巡", "超巡", "战巡", "战列", "航战", "航母", "轻航", "重炮", "维修", "潜艇", "潜母", "运输", "风帆")
-            com.azurlane.blyy.viewmodel.ArchiveType.STUDENT ->
-                listOf("全部", "学生")
+            else -> listOf("全部")
         }
     }
     val allRarities = remember(state.archiveType) {
         when (state.archiveType) {
             com.azurlane.blyy.viewmodel.ArchiveType.DOCK ->
                 listOf("全部", "海上传奇", "决战方案", "超稀有", "最高方案", "精锐", "稀有", "普通")
-            com.azurlane.blyy.viewmodel.ArchiveType.STUDENT ->
-                listOf("全部", "三星")
+            else -> listOf("全部")
         }
     }
 
-    val activeFilterCount = remember(state.selectedFaction, state.selectedType, state.selectedRarity) {
-        var count = 0
-        if (state.selectedFaction != "全部") count++
-        if (state.selectedType != "全部") count++
-        if (state.selectedRarity != "全部") count++
-        count
+    // 筛选计数按档案口径统计：船坞数传统 3 维，其余数多维度筛选的已选维度数
+    val activeFilterCount = remember(
+        state.archiveType, state.selectedFaction, state.selectedType,
+        state.selectedRarity, state.facetFilters
+    ) {
+        if (state.archiveType == com.azurlane.blyy.viewmodel.ArchiveType.DOCK) {
+            var count = 0
+            if (state.selectedFaction != "全部") count++
+            if (state.selectedType != "全部") count++
+            if (state.selectedRarity != "全部") count++
+            count
+        } else {
+            state.facetFilters.count { it.value.isNotEmpty() && it.value != "全部" }
+        }
     }
 
     // 下拉面板是否可见 — 用于显示遮罩
@@ -269,25 +279,45 @@ fun GalleryScreen(
         ((searchInput.isEmpty() && searchHistory.history.isNotEmpty()) ||
          (searchInput.isNotEmpty() && suggestions.isNotEmpty()))
 
+    /**
+     * 收藏/取消收藏的提示语。
+     * 碧蓝航线船坞里这个动作是「誓约」，其余档案只是「收藏」——同一份数据、
+     * 两种语义，文案必须跟着档案走，否则会出现在星原档案里"与角色誓约"的错乱提示。
+     */
+    fun favoriteMessage(ship: Ship): String {
+        val type = com.azurlane.blyy.viewmodel.ArchiveType.fromNameOrNull(ship.archiveType)
+            ?: com.azurlane.blyy.viewmodel.ArchiveType.DOCK
+        return if (type.hasOath) {
+            if (ship.isFavorite) "已解除与${ship.name}的誓约" else "已与${ship.name}誓约"
+        } else {
+            if (ship.isFavorite) "已取消收藏 ${ship.name}" else "已收藏 ${ship.name}"
+        }
+    }
+
     fun openWiki(ship: Ship) {
         haptic(BlyyHaptic.LongPress)
-        val url = if (ship.archiveType == com.azurlane.blyy.viewmodel.ArchiveType.STUDENT.name) {
+        val url = when (com.azurlane.blyy.viewmodel.ArchiveType.fromNameOrNull(ship.archiveType)) {
             // 学生档案（蔚蓝档案）：link 已存储 gamekee 学生详情页完整 URL
-            ship.link.ifBlank { "https://www.gamekee.com/ba/" }
-        } else {
-            // 舰娘档案（碧蓝航线）：构建 biligame wiki URL
-            val processedName = ship.name
-                .replace(".改", "")
-                .replace("改", "")
-                .replace("Kai", "")
+            com.azurlane.blyy.viewmodel.ArchiveType.STUDENT ->
+                ship.link.ifBlank { com.azurlane.blyy.viewmodel.ArchiveType.STUDENT.sourceSite }
+            // 星原档案（蓝色星原旅谣）：link 是 v3 站点的 codex 详情页，直接打开
+            com.azurlane.blyy.viewmodel.ArchiveType.AZUR ->
+                ship.link.ifBlank { com.azurlane.blyy.viewmodel.ArchiveType.AZUR.sourceSite + "database" }
+            // 舰娘档案（碧蓝航线）：按舰名拼 biligame wiki URL
+            else -> {
+                val processedName = ship.name
+                    .replace(".改", "")
+                    .replace("改", "")
+                    .replace("Kai", "")
 
-            val wikiNameMapping = mapOf(
-                "DEAD" to "DEAD_MASTER",
-                "BLACK★ROCK" to "BLACK★ROCK_SHOOTER"
-            )
+                val wikiNameMapping = mapOf(
+                    "DEAD" to "DEAD_MASTER",
+                    "BLACK★ROCK" to "BLACK★ROCK_SHOOTER"
+                )
 
-            val wikiName = wikiNameMapping[processedName] ?: processedName
-            "https://wiki.biligame.com/blhx/${java.net.URLEncoder.encode(wikiName, "UTF-8")}"
+                val wikiName = wikiNameMapping[processedName] ?: processedName
+                "https://wiki.biligame.com/blhx/${java.net.URLEncoder.encode(wikiName, "UTF-8")}"
+            }
         }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         context.startActivity(intent)
@@ -358,7 +388,7 @@ fun GalleryScreen(
                         contentPadding = PaddingValues(
                             start = AppSpacing.Screen.Horizontal,
                             end = AppSpacing.Screen.Horizontal,
-                            top = if (state.error != null) fixedTopPadding + AppSpacing.Lg else fixedTopPadding,
+                            top = fixedTopPadding,
                             bottom = fixedBottomPadding
                         ),
                         horizontalArrangement = Arrangement.spacedBy(AppSpacing.Gap.CardGrid),
@@ -377,13 +407,13 @@ fun GalleryScreen(
                                 onLongClick = {
                                     haptic(BlyyHaptic.LongPress)
                                     onIntent(GalleryIntent.ToggleFavorite(ship))
-                                    Toast.makeText(context, if (ship.isFavorite) "已解除与${ship.name}的誓约" else "已与${ship.name}誓约", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, favoriteMessage(ship), Toast.LENGTH_SHORT).show()
                                 },
                                 onWikiClick = { openWiki(ship) },
                                 onOathClick = {
                                     haptic(BlyyHaptic.LongPress)
                                     onIntent(GalleryIntent.ToggleFavorite(ship))
-                                    Toast.makeText(context, if (ship.isFavorite) "已解除与${ship.name}的誓约" else "已与${ship.name}誓约", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, favoriteMessage(ship), Toast.LENGTH_SHORT).show()
                                 },
                                 onGalleryClick = {
                                     haptic(BlyyHaptic.Tick)
@@ -402,15 +432,20 @@ fun GalleryScreen(
                             )
                         }
                     }
-                    // 有缓存数据但刷新失败 → 非侵入式错误横幅
-                    if (state.error != null) {
-                        GalleryErrorBanner(
-                            message = "刷新失败，显示缓存数据",
-                            onRetry = { onIntent(GalleryIntent.ForceRefresh) },
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = fixedTopPadding)
-                                .padding(horizontal = AppSpacing.Screen.Horizontal)
+                    // 有缓存数据但刷新失败 → 顶部浮一条会自己消失的小提示。
+                    // 之前是一条贯穿整宽、常驻的红色横幅，既遮挡内容又让人以为应用坏了。
+                    AnimatedVisibility(
+                        visible = state.refreshWarning != null,
+                        enter = fadeIn() + slideInVertically { -it / 2 },
+                        exit = fadeOut() + slideOutVertically { -it / 2 },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = fixedTopPadding)
+                            .padding(horizontal = AppSpacing.Screen.Horizontal)
+                    ) {
+                        RefreshWarningChip(
+                            message = state.refreshWarning.orEmpty(),
+                            onRetry = { onIntent(GalleryIntent.ForceRefresh) }
                         )
                     }
                 }
@@ -440,10 +475,8 @@ fun GalleryScreen(
                 .windowInsetsPadding(WindowInsets.statusBars)
         ) {
             AdaptiveGalleryTopBar(
-                title = when (state.archiveType) {
-                    com.azurlane.blyy.viewmodel.ArchiveType.DOCK -> "舰娘档案"
-                    com.azurlane.blyy.viewmodel.ArchiveType.STUDENT -> "学生档案"
-                },
+                // 标题统一由 ArchiveType 提供：新增档案不再需要在这里加 when 分支
+                title = state.archiveType.galleryTitle,
                 totalCount = state.ships.size,
                 filteredCount = filteredShips.size,
                 searchInput = searchInput,
@@ -500,14 +533,22 @@ fun GalleryScreen(
     }
 
     if (showFilterSheet) {
-        if (state.archiveType == com.azurlane.blyy.viewmodel.ArchiveType.STUDENT) {
-            StudentFilterBottomSheet(
-                onDismiss = { showFilterSheet = false },
-                studentFilters = state.studentFilters,
-                onFilterSelected = { key, value ->
-                    onIntent(GalleryIntent.FilterStudent(key, value))
+        // 维度定义非空 → 数据驱动的多维度面板（学生 14 维 / 星原 N 维共用一套 UI）；
+        // 船坞没有数据驱动维度，仍用传统「阵营/舰种/稀有度」三选面板
+        if (state.facetCategories.isNotEmpty()) {
+            FacetFilterBottomSheet(
+                title = when (state.archiveType) {
+                    com.azurlane.blyy.viewmodel.ArchiveType.STUDENT -> "学生筛选"
+                    com.azurlane.blyy.viewmodel.ArchiveType.AZUR -> "星原筛选"
+                    com.azurlane.blyy.viewmodel.ArchiveType.DOCK -> "筛选"
                 },
-                onReset = { onIntent(GalleryIntent.ResetStudentFilters) }
+                categories = state.facetCategories,
+                selected = state.facetFilters,
+                onFilterSelected = { key, value ->
+                    onIntent(GalleryIntent.FilterFacet(key, value))
+                },
+                onReset = { onIntent(GalleryIntent.ResetFacets) },
+                onDismiss = { showFilterSheet = false }
             )
         } else {
             ModernFilterBottomSheet(
@@ -537,7 +578,7 @@ fun GalleryScreen(
                 onIntent(GalleryIntent.ToggleFavorite(ship))
                 Toast.makeText(
                     context,
-                    if (ship.isFavorite) "已解除与${ship.name}的誓约" else "已与${ship.name}誓约",
+                    favoriteMessage(ship),
                     Toast.LENGTH_SHORT
                 ).show()
             },
@@ -546,7 +587,7 @@ fun GalleryScreen(
                     onPickFigureForAvatar(ship)
                 } else {
                     // 学生档案无皮肤立绘数据：入口在菜单层已禁用，此处兜底提示
-                    Toast.makeText(context, "学生档案请使用「从相册选择」", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "该档案没有皮肤立绘数据，请用「从相册选择」", Toast.LENGTH_SHORT).show()
                 }
             },
             onPickAlbum = {
@@ -613,41 +654,47 @@ private fun GalleryErrorState(
  * 空状态 — 无数据且无错误时显示
  */
 /**
- * 非侵入式错误横幅 — 有缓存数据但刷新失败时显示在网格顶部
+ * 刷新失败的软提示 — 有缓存数据时浮在网格顶部，几秒后自动消失。
+ *
+ * 设计取舍：
+ * - **不遮挡内容**：胶囊形、单行、只覆盖内容区顶部一小条，不再是贯穿整宽的横幅；
+ * - **不吓人**：用低饱和的警示色而不是 errorContainer 的红底，失败只是"刷新没成功"；
+ * - **不常驻**：由 ViewModel 在 6 秒后清掉状态（切换档案会立即重置）；
+ * - 仍保留「重试」入口，让用户能立刻再试一次（会绕过断网退避）。
  */
 @Composable
-private fun GalleryErrorBanner(
+private fun RefreshWarningChip(
     message: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(AppSpacing.Corner.Md),
-        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.95f),
+        shape = RoundedCornerShape(AppSpacing.Corner.Full),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
         shadowElevation = AppSpacing.Elevation.Md
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = AppSpacing.Md, vertical = AppSpacing.Sm),
+            modifier = Modifier.padding(start = AppSpacing.Md, end = AppSpacing.Xs, top = AppSpacing.Xxs),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Filled.Warning,
+                imageVector = Icons.Rounded.CloudOff,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.size(18.dp)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
             )
-            Spacer(modifier = Modifier.width(AppSpacing.Sm))
+            Spacer(modifier = Modifier.width(AppSpacing.Xs))
             Text(
                 text = message,
                 style = AppTypography.LabelMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
-            TextButton(onClick = onRetry) {
-                Text("重试")
+            TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = AppSpacing.Sm)) {
+                Text("重试", style = AppTypography.LabelMedium)
             }
         }
     }

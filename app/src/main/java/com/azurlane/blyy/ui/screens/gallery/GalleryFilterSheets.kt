@@ -60,8 +60,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.azurlane.blyy.data.model.FilterCategory
 import com.azurlane.blyy.data.model.Ship
-import com.azurlane.blyy.data.model.StudentFilterData
 import com.azurlane.blyy.ui.components.AdaptiveScreenBackground
 import com.azurlane.blyy.ui.components.BlyyBottomSheet
 import com.azurlane.blyy.ui.components.BlyyEmptyState
@@ -274,24 +274,33 @@ private fun ModernFilterSection(
 }
 
 /**
- * 学生档案筛选底部弹窗 — 14 维筛选
+ * 多维度筛选底部弹窗 —— 数据驱动的通用面板。
  *
- * 显示所有 14 个筛选维度（星级、限定/常驻、攻击类型等），
- * 每个维度使用 FilterChip 行，筛选实时生效无需"应用"按钮。
+ * 面板内容（维度与选项）来自调用方传入的 [categories]，因此同一份 UI 同时服务：
+ * - 学生档案：14 个固定维度（[StudentFilterData.FILTER_CATEGORIES]）；
+ * - 星原档案：服务端 `directoryClassification` 汇总出的 N 个维度
+ *   （图鉴类别 / 稀有度 / 主属性 / 战斗定位 …）。
+ *
+ * 旧实现是写死 14 维的 `StudentFilterBottomSheet`：接第二份游戏档案时只能复制一份
+ * 再改，维度一旦不同就会漏筛。这里把"维度"变成参数，档案再多也不用改这份 UI。
+ *
+ * 筛选实时生效（点选即过滤），无需"应用"按钮；底部只留「重置全部 / 完成」。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun StudentFilterBottomSheet(
-    onDismiss: () -> Unit,
-    studentFilters: Map<String, String>,
+internal fun FacetFilterBottomSheet(
+    title: String,
+    categories: List<FilterCategory>,
+    selected: Map<String, String>,
     onFilterSelected: (String, String) -> Unit,
-    onReset: () -> Unit
+    onReset: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val isDark = LocalIsDark.current
     val glassSurface = if (isDark) AppColors.GlassSurfaceDark else AppColors.GlassSurfaceLight
     val haptic = rememberBlyyHaptics()
 
-    val activeFilterCount = studentFilters.count { it.value != "全部" }
+    val activeFilterCount = selected.count { it.value.isNotEmpty() && it.value != "全部" }
 
     BlyyBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -309,7 +318,7 @@ internal fun StudentFilterBottomSheet(
             ) {
                 Column {
                     Text(
-                        text = "学生筛选",
+                        text = title,
                         style = AppTypography.TitleLarge
                     )
                     if (activeFilterCount > 0) {
@@ -342,7 +351,6 @@ internal fun StudentFilterBottomSheet(
 
             Spacer(modifier = Modifier.height(AppSpacing.Md))
 
-            // 14 维筛选列表
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
@@ -350,12 +358,12 @@ internal fun StudentFilterBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.Gap.Section),
                 userScrollEnabled = true
             ) {
-                items(StudentFilterData.FILTER_CATEGORIES) { category ->
-                    val selected = studentFilters[category.key] ?: "全部"
+                items(categories) { category ->
+                    val current = selected[category.key] ?: "全部"
                     ModernFilterSection(
                         title = category.label,
                         options = listOf("全部") + category.options,
-                        selected = selected,
+                        selected = current,
                         onSelected = { option ->
                             haptic(BlyyHaptic.Tick)
                             onFilterSelected(category.key, option)

@@ -1,0 +1,461 @@
+{
+  "canonicalPath": "/azur/codex/q65xn7",
+  "legacyPath": "/azur/dcatalog/catalog_20423fa6209e470592e7b8f4c3e0b181?catalogItem=1",
+  "page": "shell",
+  "gameKey": "azur",
+  "domain": "azur",
+  "catalogKey": "catalog_20423fa6209e470592e7b8f4c3e0b181",
+  "targetId": "1",
+  "entry": {
+    "catalog": {
+      "adapterKey": "generic-json-v1",
+      "catalogKey": "catalog_20423fa6209e470592e7b8f4c3e0b181",
+      "detailPrefix": "",
+      "displayMode": "modal",
+      "listPath": "/azur/database/lvd7rb",
+      "name": "奇波图鉴",
+      "templateRef": "azur/catalog_20423fa6209e470592e7b8f4c3e0b181"
+    },
+    "summary": {
+      "_mappedContentHash": "5152f21325ab8eb25d301e2db44af242d8c6a36210c81d5dac262d6f4ad3d289",
+      "_mappedContentVersion": "1",
+      "_mappedContractHash": "12b7cac3479fc62f690692ef4f9177a711d308a008dfac9a1757274d030be6c7",
+      "_sourceDirectoryHash": "a4931bb2daa629921d2db0b9d2afdb85a1f71ae5299668f465e8ff7f45425585",
+      "businessId": "q65xn7",
+      "iconUrl": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/a50aa824d521.png",
+      "id": "1",
+      "image": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/ecdb258892c1.png",
+      "listImage": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/a50aa824d521.png",
+      "name": "小芽狐",
+      "sourceId": "500258",
+      "type": "木属性"
+    },
+    "detail": {
+      "annotations": [
+        {
+          "color": "#74bc74",
+          "description": "根据持有的木印记枚数，少量提高全队超限会心率提高。\n根据消耗的木印记枚数，对目标位置附近敌方造成1次木超限伤害，少量提高全队超限强度，持续15秒。",
+          "icon": {
+            "height": 36,
+            "path": "assets/images/tex_icon_skilldesc_wood.png",
+            "url": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/29dab34cb901.png",
+            "width": 36
+          },
+          "id": 5,
+          "name": "木印记",
+          "runs": [
+            {
+              "color": "#74bc74",
+              "end": 8,
+              "start": 5
+            },
+            {
+              "color": "#74bc74",
+              "end": 34,
+              "start": 31
+            }
+          ]
+        },
+        {
+          "description": "提高超限伤害。属性值越高，超限伤害增幅越显著；同时，小幅提高非超限伤害。",
+          "icon": {
+            "height": 23,
+            "path": "assets/images/tex_icon_status_jstk.png",
+            "url": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/6a262f93fa71.png",
+            "width": 26
+          },
+          "id": 10,
+          "name": "超限强度"
+        },
+        {
+          "description": "提高超限伤害的暴击率，属性值越高，超限伤害的暴击率越高。暴击时，该次超限伤害变为2倍。",
+          "icon": {
+            "height": 31,
+            "path": "assets/images/tex_icon_status_cxhxl.png",
+            "url": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/e47ebe1c0291.png",
+            "width": 34
+          },
+          "id": 11,
+          "name": "超限会心率"
+        },
+        {
+          "description": "提高对架势槽造成的伤害，属性值越高，对架势槽造成的伤害越高。",
+          "icon": {
+            "height": 30,
+            "path": "assets/images/tex_icon_status_brk.png",
+            "url": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/681cb1495fbe.png",
+            "width": 27
+          },
+          "id": 12,
+          "name": "破韧值"
+        }
+      ],
+      "catalog": "pets",
+      "game": "azur-promilia",
+      "icons": {
+        "jobs": {
+          "耕作": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/6b5257be5ab7.png"
+        },
+        "materials": {
+          "10-2": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/278c76e4c8be.png",
+          "3-1720001": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/0508c56a5e17.png",
+          "3-1720002": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/45a73dc1e2fd.png",
+          "3-1720003": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/9c7343b5c585.png",
+          "3-1720004": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/4ebc0904ca9e.png",
+          "3-2200053": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/08de688721fe.png",
+          "3-302012": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/18065bb88a15.png",
+          "3-302019": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/a8ca3525f905.png",
+          "3-402000": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/dff0e08b7274.png",
+          "3-402001": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/305ee3f31705.png",
+          "3-402002": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/0588b60bdf8e.png",
+          "3-402003": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/cbb1e28b2cf7.png"
+        },
+        "profile": {
+          "家园工种": {
+            "耕作": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/6b5257be5ab7.png"
+          },
+          "属性": {
+            "木属性": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/9e9db26c4718.png"
+          },
+          "战斗特色": {
+            "辅助": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/0ba78028c675.png"
+          },
+          "特性": {
+            "华贵皮毛": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/9063bccd0d9f.png"
+          }
+        },
+        "skill_metrics": {
+          "cooldown": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/1af0fc3edd88.png",
+          "fill": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/56bd7efe4742.png",
+          "frame": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/c2535f94501c.png",
+          "power": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/4f76f322ae4f.png"
+        },
+        "stats": {
+          "1": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/3808e06f8a79.png",
+          "3": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/3fdf5f3103aa.png",
+          "5": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/b0b177766ac0.png",
+          "7": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/97d532b2ebee.png",
+          "8": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/9be03deec05b.png",
+          "229": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/6a262f93fa71.png",
+          "230": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/681cb1495fbe.png"
+        }
+      },
+      "id": 1,
+      "identity_type": "client_table",
+      "media": {
+        "card": {
+          "background": {
+            "height": 592,
+            "path": "assets/images/tex_pet_kibo_card_background_500258.png",
+            "url": "http://10.22.11.49/g/azur-promilia/assets/images/tex_pet_kibo_card_background_500258.png",
+            "width": 492
+          },
+          "element": {
+            "height": 156,
+            "path": "assets/images/tex_pet_card_element_icon_4.png",
+            "url": "http://10.22.11.49/g/azur-promilia/assets/images/tex_pet_card_element_icon_4.png",
+            "width": 156
+          },
+          "foreground": {
+            "height": 752,
+            "path": "assets/images/tex_pet_kibo_card_foreground_500258.png",
+            "url": "http://10.22.11.49/g/azur-promilia/assets/images/tex_pet_kibo_card_foreground_500258.png",
+            "width": 916
+          },
+          "frame": {
+            "height": 520,
+            "path": "assets/images/tex_pet_card_element_4.png",
+            "url": "http://10.22.11.49/g/azur-promilia/assets/images/tex_pet_card_element_4.png",
+            "width": 312
+          },
+          "front_effect": {
+            "height": 752,
+            "path": "assets/images/tex_pet_kibo_card_foreeffect_500258.png",
+            "url": "http://10.22.11.49/g/azur-promilia/assets/images/tex_pet_kibo_card_foreeffect_500258.png",
+            "width": 916
+          },
+          "subject": {
+            "height": 752,
+            "path": "assets/images/tex_pet_kibo_card_kibo_500258.png",
+            "url": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/ecdb258892c1.png",
+            "width": 916
+          }
+        },
+        "icon": {
+          "height": 336,
+          "path": "assets/images/tex_icon_pet_500258.png",
+          "url": "https://cdnimg-v2.gamekee.com/wiki4.0/azur/catalog_20423fa6209e470592e7b8f4c3e0b181/img/a50aa824d521.png",
+          "width": 336
+        }
+      },
+      "name": "小芽狐",
+      "petModelLighting": {
+        "camera_fov": 32.599998474121094,
+        "sky": {
+          "groundColor": [
+            0.4003058671951294,
+            0.6554604768753052,
+            0.609086811542511
+          ],
+          "horizonTint": [
+            0.6900095343589783,
+            0.7562606930732727,
+            0.8392156958580017
+          ],
+          "zenithTint": [
+            0.06972049176692963,
+            0.3276413083076477,
+            0.5868570804595947
+          ]
+        },
+        "sun": {
+          "color": [
+            0.9245283007621765,
+            0.9245283007621765,
+            0.9245283007621765
+          ],
+          "direction": [
+            0.506639846151014,
+            -0.7013980197239107,
+            0.5013551667321092
+          ],
+          "intensity": 2.6964964866638184
+        },
+        "wind": {
+          "direction": [
+            0,
+            0,
+            1
+          ],
+          "frequency": 0,
+          "pulse": 0,
+          "strength": 0
+        }
+      },
+      "petModelOutdoor": {
+        "contrast": 10,
+        "scene": "pre_forestgarden_ui_01/scene.json",
+        "shadowStrength": 0.5690555572509766,
+        "tonemappingMode": 5
+      },
+      "petModelProfile": {
+        "brightness": 1,
+        "contrast": 0.9800000190734863,
+        "customLightDir": 0.44999998807907104,
+        "hairCustomLightDir": 0.30000001192092896,
+        "mainLightColorAffect": 1.2999999523162842,
+        "master": [
+          [
+            0,
+            0,
+            0,
+            1
+          ],
+          [
+            0.6830769181251526,
+            0.7419594526290894,
+            1,
+            1
+          ],
+          [
+            1,
+            1,
+            1,
+            0
+          ]
+        ],
+        "outlineFovAdjust": 1.7000000476837158,
+        "outlineWidthDistance": [
+          0.5,
+          1.5,
+          4,
+          10
+        ],
+        "outlineWidthValue": [
+          0.6000000238418579,
+          0.3499999940395355,
+          0.20000000298023224,
+          0.10000000149011612
+        ],
+        "saturation": 1
+      },
+      "petModelWeather": {
+        "character": {
+          "lightColorCh": [
+            1,
+            0.9686274528503418,
+            0.9019607901573181
+          ],
+          "lowerbound": [
+            0.33725491166114807,
+            0.42352941632270813,
+            0.7490196228027344
+          ],
+          "upperbound": [
+            1.8443026542663574,
+            1.5350677967071533,
+            1.1795659065246582
+          ]
+        },
+        "fog": {
+          "fogDensity": 1,
+          "fogInscatteringColor": [
+            0.5612583160400391,
+            0.845930814743042,
+            1.2444722652435303
+          ]
+        },
+        "sky": {
+          "groundColor": [
+            0.24102488160133362,
+            0.5380005240440369,
+            0.451193630695343
+          ],
+          "horizonTint": [
+            0.6411770582199097,
+            0.7433115243911743,
+            0.854902982711792
+          ],
+          "zenithTint": [
+            0.41206490993499756,
+            0.6218302845954895,
+            0.854902982711792
+          ]
+        },
+        "sun": {
+          "color": [
+            1.3107353448867798,
+            1.2900021076202393,
+            1.2751483917236328
+          ],
+          "direction": [
+            -0.6006582035329251,
+            -0.7533456795226338,
+            -0.2677312265560001
+          ],
+          "intensity": 1.100000023841858
+        },
+        "wind": {
+          "direction": [
+            0,
+            0,
+            1
+          ],
+          "frequency": 0.5,
+          "pulse": 1,
+          "strength": 1
+        }
+      },
+      "schema_version": "1.0",
+      "sections": [
+        {
+          "fields": {
+            "体型": "小型",
+            "图鉴编号": "1",
+            "家园基础评分": [
+              {
+                "name": "耕作",
+                "value": "40–60"
+              }
+            ],
+            "家园工种": [
+              "耕作"
+            ],
+            "属性": [
+              "木属性"
+            ],
+            "战斗特色": [
+              "辅助"
+            ],
+            "特性": [
+              "华贵皮毛"
+            ],
+            "生长阶段": "幼年期",
+            "种族": [
+              "异生类",
+              "兽形族"
+            ],
+            "身高": "65 cm"
+          },
+          "id": "profile",
+          "text": "小芽狐活泼好动，跳跃力强，能轻松跳到比它高两三倍的地方，平时走路也总是蹦蹦跳跳的，十分灵动。\n由于过于好动，小芽狐也常常出现翻车的情况——跳进一个坑里卡住出不来了。",
+          "title": "奇波资料"
+        },
+        {
+          "id": "level-stats",
+          "level_stats": {
+            "attributes": [
+              {
+                "id": 5,
+                "name": "生命",
+                "values": [
+                  1179,
+                  1234
+                ]
+              },
+              {
+                "id": 1,
+                "name": "攻击",
+                "values": [
+                  21,
+                  23
+                ]
+              },
+              {
+                "id": 3,
+                "name": "防御",
+                "values": [
+                  28,
+                  30
+                ]
+              }
+            ],
+            "individual": {
+              "base": {
+                "1": 10868,
+                "3": 8438,
+                "5": 7340,
+                "7": 2699,
+                "8": 15000,
+                "229": 4399,
+                "230": 10000
+              },
+              "rarity_group": 5,
+              "rules": "pets/individual-rules.json"
+            },
+            "max_level": 100,
+            "min_level": 1
+          },
+          "text": "奇波基础属性。潜能、源脉及携带者继承属性另计。",
+          "title": "等级属性"
+        }
+      ],
+      "source": {
+        "client_version": "1.0.0.30",
+        "locale": "zh-CN",
+        "package_version": "3217420",
+        "type": "local_client"
+      },
+      "sourceId": "500258"
+    },
+    "game": {
+      "key": "azur",
+      "name": "蓝色星原旅谣",
+      "icon": "https://cdnimg-v2.gamekee.com/wiki4.0/www/image/62062897mwvrqlsf.webp",
+      "domain": "azur",
+      "status": "active",
+      "genre": "",
+      "coverUrl": "https://cdnimg-v2.gamekee.com/wiki4.0/www/image/62062897mwvrqlsf.webp",
+      "banner": "",
+      "coverPosition": "50% 50%",
+      "summary": "",
+      "collectedAt": "2026-11-25T00:00:00+08:00",
+      "sortOrder": 0,
+      "theme": {},
+      "settings": {
+        "nameTranslations": null
+      },
+      "hot": 0
+    }
+  }
+}

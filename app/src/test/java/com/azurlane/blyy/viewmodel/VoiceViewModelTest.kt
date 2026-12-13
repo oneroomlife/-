@@ -61,6 +61,7 @@ class VoiceViewModelTest {
             playbackServiceConnection,
             settingsDataStore,
             mock(),
+            mock(), // azurRepository：仅星原档案路径使用，单测里不需要真实数据
             mock() // shipDao：仅用于查询誓约标记（见 refreshOathState），单测里不需要真实数据
         )
 

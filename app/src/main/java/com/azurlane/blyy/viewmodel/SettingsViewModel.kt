@@ -73,7 +73,7 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     /**
-     * 船坞顶栏「舰娘/学生」档案切换按钮开关，默认开启。
+     * 图鉴顶栏「舰娘/学生/星原」档案切换按钮开关，默认开启。
      * null=尚未从 DataStore 加载完成：下游以 null 为准跳过首组合动画，
      * 避免冷启动幽灵默认值 true→持久化 false 触发收拢动画重播。
      */

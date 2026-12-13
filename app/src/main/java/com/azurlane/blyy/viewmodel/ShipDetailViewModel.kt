@@ -71,12 +71,15 @@ class ShipDetailViewModel @Inject constructor(
         viewModelScope.launch {
             loadDetail(forceRefresh = false)
         }
-        // 角色档案（性格/萌点…）与详情是两条独立链路：任一失败不影响另一个
-        viewModelScope.launch {
-            val profile = runCatching {
-                shipRepository.fetchCharacterInfo(name, archive)
-            }.getOrNull() ?: ShipCharacterInfo(shipName = name)
-            _uiState.update { it.copy(profile = profile) }
+        // 角色档案（性格/萌点…）与详情是两条独立链路：任一失败不影响另一个。
+        // 星原档案没有 biligame 舰船页，这项数据恒为空，跳过网络请求。
+        if (ArchiveType.fromNameOrNull(archive) != ArchiveType.AZUR) {
+            viewModelScope.launch {
+                val profile = runCatching {
+                    shipRepository.fetchCharacterInfo(name, archive)
+                }.getOrNull() ?: ShipCharacterInfo(shipName = name)
+                _uiState.update { it.copy(profile = profile) }
+            }
         }
     }
 
@@ -85,11 +88,13 @@ class ShipDetailViewModel @Inject constructor(
         val state = _uiState.value
         if (shipName.isBlank() || state.isRefreshing || state.isLoading) return
         viewModelScope.launch { loadDetail(forceRefresh = true) }
-        viewModelScope.launch {
-            val profile = runCatching {
-                shipRepository.fetchCharacterInfo(shipName, archiveType)
-            }.getOrNull() ?: return@launch
-            _uiState.update { it.copy(profile = profile) }
+        if (ArchiveType.fromNameOrNull(archiveType) != ArchiveType.AZUR) {
+            viewModelScope.launch {
+                val profile = runCatching {
+                    shipRepository.fetchCharacterInfo(shipName, archiveType)
+                }.getOrNull() ?: return@launch
+                _uiState.update { it.copy(profile = profile) }
+            }
         }
     }
 
@@ -105,7 +110,7 @@ class ShipDetailViewModel @Inject constructor(
                 isLoading = false,
                 isRefreshing = false,
                 detail = detail,
-                error = if (detail.isEmpty) "详情数据暂缺（wiki 解析失败或页面结构变更）" else null
+                error = if (detail.isEmpty) "详情数据暂缺（接口/wiki 解析失败或页面结构变更）" else null
             )
         }
     }

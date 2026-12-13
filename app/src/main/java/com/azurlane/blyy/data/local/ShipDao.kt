@@ -1,6 +1,7 @@
 package com.azurlane.blyy.data.local
 
 import androidx.room.*
+import com.azurlane.blyy.data.model.ArchiveFacets
 import com.azurlane.blyy.data.model.Ship
 import com.azurlane.blyy.data.model.StudentFilterData
 import kotlinx.coroutines.flow.Flow
@@ -24,12 +25,17 @@ abstract class ShipDao {
                 WHEN '海上传奇' THEN 1
                 WHEN '决战方案' THEN 1
                 WHEN '三星' THEN 1
+                WHEN '5星' THEN 1
                 WHEN '超稀有' THEN 2
                 WHEN '最高方案' THEN 2
                 WHEN '二星' THEN 2
+                WHEN '4星' THEN 2
                 WHEN '精锐' THEN 3
                 WHEN '一星' THEN 3
+                WHEN '3星' THEN 3
+                WHEN '2星' THEN 4
                 WHEN '稀有' THEN 4
+                WHEN '1星' THEN 5
                 WHEN '普通' THEN 5
                 ELSE 6
             END ASC,
@@ -96,16 +102,24 @@ abstract class ShipDao {
                 merged = merged.copy(birthday = existingBirthday)
             }
             // filterData 按完整度保留：列表刷新只解析到少数几维，不能把 enrich
-            // 写入的完整 14 维数据冲回子集；反过来 enrich 的全量也能正常覆盖旧子集
+            // 写入的完整 14 维数据冲回子集；反过来 enrich 的全量也能正常覆盖旧子集。
+            // 维度口径按档案自适应：学生档案读 StudentFilterData（14 死字段），
+            // 星原档案读 ArchiveFacets（数据驱动的 N 维），两者互不认识对方的 JSON。
             val existingFilter = filterDatas[ship.name]
-            if (existingFilter != null &&
-                StudentFilterData.richnessOf(existingFilter) > StudentFilterData.richnessOf(ship.filterData)
-            ) {
+            if (existingFilter != null && filterRichness(existingFilter) > filterRichness(ship.filterData)) {
                 merged = merged.copy(filterData = existingFilter)
             }
             merged
         }
         insertAll(shipsToUpsert)
+    }
+
+    /** 一份 filterData 的维度完整度；解析不了返回 -1（视为最弱，让位给另一份） */
+    private fun filterRichness(raw: String?): Int {
+        if (raw.isNullOrBlank()) return -1
+        val student = StudentFilterData.richnessOf(raw)
+        val facets = ArchiveFacets.richnessOf(raw)
+        return maxOf(student, facets)
     }
 
     @Query("SELECT name FROM ships WHERE archiveType = :archiveType")

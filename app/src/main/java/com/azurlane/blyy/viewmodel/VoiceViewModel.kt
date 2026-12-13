@@ -43,7 +43,18 @@ data class VoiceViewState(
     val isPlaying: Boolean = false,
     val voiceLanguage: VoiceLanguage = VoiceLanguage.CN,
     val studentLink: String = "",  // 非空时表示当前为学生档案，用于重试逻辑
+    /** 当前语音页所属档案（DOCK / STUDENT / AZUR），决定头像解析与重试走哪条数据源 */
+    val archiveType: String = "DOCK",
+    /** 非碧蓝航线的条目定位串（学生档案 = gamekee 学生页，星原档案 = v3 codex 页），重试与分享用 */
+    val entryUrl: String = "",
     val isCacheHit: Boolean = false,  // 语音数据是否来自缓存
+    /**
+     * 数据加载成功、但源站确实没有这个条目的语音（例如奇波）。
+     *
+     * 与 [error] 的区别是"这不是故障"：UI 应当显示中性空态，
+     * 而不是红色报错块 + 重试（那个重试按钮永远修不好"源站没收录"）。
+     */
+    val emptyResult: Boolean = false,
     /** 船坞里是否已誓约（= Ship.isFavorite）：决定本地头像是否取 `_h` 婚皮变体 */
     val isOathed: Boolean = false
 )
@@ -51,6 +62,8 @@ data class VoiceViewState(
 sealed class VoiceIntent {
     data class LoadVoices(val shipName: String, val avatarUrl: String) : VoiceIntent()
     data class LoadStudentVoices(val studentName: String, val avatarUrl: String, val studentLink: String) : VoiceIntent()
+    /** 星原档案（gamekee v3）：语音从结构化接口取，[entryUrl] 为 codex 详情页 URL */
+    data class LoadAzurVoices(val shipName: String, val avatarUrl: String, val entryUrl: String) : VoiceIntent()
     data class PlayVoiceAtIndex(val index: Int, val playMode: PlayMode = PlayMode.PLAY_ONCE) : VoiceIntent()
     data class PlayRandomVoice(val excludeIndex: Int = -1) : VoiceIntent()
     object TogglePlayPause : VoiceIntent()
@@ -66,6 +79,7 @@ class VoiceViewModel @OptIn(UnstableApi::class)
     private val playbackServiceConnection: PlaybackServiceConnection,
     private val settingsDataStore: PlayerSettingsDataStore,
     private val repository: ShipRepository,
+    private val azurRepository: com.azurlane.blyy.data.repository.AzurRepository,
     private val shipDao: com.azurlane.blyy.data.local.ShipDao
 ) : ViewModel() {
 
@@ -73,6 +87,7 @@ class VoiceViewModel @OptIn(UnstableApi::class)
     private val _isRetrying = MutableStateFlow(false)
     private val _retryCount = MutableStateFlow(0)
     private val _isCacheHit = MutableStateFlow(false)
+    private val _emptyResult = MutableStateFlow(false)
     private val _error = MutableStateFlow<String?>(null)
     private val _playbackError = MutableStateFlow<String?>(null)
     val playbackError: StateFlow<String?> = _playbackError
@@ -95,6 +110,8 @@ class VoiceViewModel @OptIn(UnstableApi::class)
     private val _syncedFigureUrl = MutableStateFlow<String?>(null)
     private val _voiceLanguage = MutableStateFlow(VoiceLanguage.CN)
     private val _studentLink = MutableStateFlow("")
+    private val _archiveType = MutableStateFlow(ArchiveType.DOCK.name)
+    private val _entryUrl = MutableStateFlow("")
     private var figureSyncJob: Job? = null
 
     /** ViewModel 是否已销毁 — 防止销毁后 listener 才被挂到共享 MediaController 上造成泄漏 */
@@ -175,7 +192,7 @@ class VoiceViewModel @OptIn(UnstableApi::class)
     }
 
     val state: StateFlow<VoiceViewState> = combine(
-        _isLoading, _voices, _error, _shipName, _avatarUrl, _figureUrl, _wikiUrl, _currentVoiceIndex, _isPlaying, settingsDataStore.favorites, _syncedFigureUrl, _voiceLanguage, _studentLink, _isRetrying, _retryCount, _isCacheHit, _isOathed
+        _isLoading, _voices, _error, _shipName, _avatarUrl, _figureUrl, _wikiUrl, _currentVoiceIndex, _isPlaying, settingsDataStore.favorites, _syncedFigureUrl, _voiceLanguage, _studentLink, _isRetrying, _retryCount, _isCacheHit, _isOathed, _archiveType, _entryUrl, _emptyResult
     ) { args: Array<Any?> ->
         val isLoading = args[0] as Boolean
         @Suppress("UNCHECKED_CAST")
@@ -196,6 +213,9 @@ class VoiceViewModel @OptIn(UnstableApi::class)
         val retryCount = args[14] as Int
         val isCacheHit = args[15] as Boolean
         val isOathed = args[16] as Boolean
+        val archiveType = args[17] as String
+        val entryUrl = args[18] as String
+        val emptyResult = args[19] as Boolean
 
         val sortedVoices = originalVoices.sortedByDescending { voice ->
             voice.audioUrlCn in favorites || voice.audioUrlJp in favorites
@@ -217,7 +237,10 @@ class VoiceViewModel @OptIn(UnstableApi::class)
             isRetrying = isRetrying,
             retryCount = retryCount,
             isCacheHit = isCacheHit,
-            isOathed = isOathed
+            isOathed = isOathed,
+            archiveType = archiveType,
+            entryUrl = entryUrl,
+            emptyResult = emptyResult
         )
     }.stateIn(
         scope = viewModelScope,
@@ -229,6 +252,7 @@ class VoiceViewModel @OptIn(UnstableApi::class)
         when (intent) {
             is VoiceIntent.LoadVoices -> loadVoices(intent.shipName, intent.avatarUrl)
             is VoiceIntent.LoadStudentVoices -> loadStudentVoices(intent.studentName, intent.avatarUrl, intent.studentLink)
+            is VoiceIntent.LoadAzurVoices -> loadAzurVoices(intent.shipName, intent.avatarUrl, intent.entryUrl)
             is VoiceIntent.PlayVoiceAtIndex -> playVoiceAtIndex(intent.index, intent.playMode)
             is VoiceIntent.PlayRandomVoice -> playRandomVoice(intent.excludeIndex)
             VoiceIntent.TogglePlayPause -> togglePlayPause()
@@ -349,8 +373,11 @@ class VoiceViewModel @OptIn(UnstableApi::class)
             _isLoading.value = true
             _error.value = null
             _studentLink.value = ""
+            _archiveType.value = ArchiveType.DOCK.name
+            _entryUrl.value = ""
             // 重置缓存标记：否则切舰娘后会残留上一只的"从缓存加载"提示
             _isCacheHit.value = false
+            _emptyResult.value = false
             refreshOathState(shipName)
 
             // Cancel previous figure sync collector to prevent leak
@@ -365,6 +392,7 @@ class VoiceViewModel @OptIn(UnstableApi::class)
                 val data = getVoicesUseCase(shipName)
                 val voices = data.voices
                 _voices.value = voices
+                _emptyResult.value = voices.isEmpty()
                 // 网络失败落到 ship_cache 时，UI 显示"从缓存加载"，避免把旧数据当新数据
                 _isCacheHit.value = data.fromCache
                 _figureUrl.value = data.defaultFigureUrl ?: ""
@@ -393,8 +421,19 @@ class VoiceViewModel @OptIn(UnstableApi::class)
         }
     }
 
-    private fun loadStudentVoices(studentName: String, avatarUrl: String, studentLink: String) {
+    private fun loadStudentVoices(studentName: String, avatarUrl: String, rawStudentLink: String) {
         viewModelScope.launch {
+            // 详情页/分享等入口只带得出名字，拿不到详情页 URL；这里从库里补一次，
+            // 否则 WebView 抓取会拿空链接去打网络（历史缺陷：详情页进语音页永远空列表）
+            val studentLink = rawStudentLink.ifBlank {
+                runCatching { shipDao.getShipByName(studentName, ArchiveType.STUDENT.name)?.link }
+                    .getOrNull().orEmpty()
+            }
+            if (studentLink.isBlank()) {
+                _isLoading.value = false
+                _error.value = "缺少学生页地址，请从图鉴重新进入"
+                return@launch
+            }
             _shipName.value = studentName
             _avatarUrl.value = avatarUrl
             // 学生档案没有誓约/婚皮概念，头像永远走 STUDENT 分支
@@ -402,9 +441,12 @@ class VoiceViewModel @OptIn(UnstableApi::class)
             _isLoading.value = true
             _error.value = null
             _studentLink.value = studentLink
+            _archiveType.value = ArchiveType.STUDENT.name
+            _entryUrl.value = studentLink
             _retryCount.value = 0
             _isRetrying.value = false
             _isCacheHit.value = false
+            _emptyResult.value = false
 
             figureSyncJob?.cancel()
             _syncedFigureUrl.value = null
@@ -423,6 +465,63 @@ class VoiceViewModel @OptIn(UnstableApi::class)
      * - 首次尝试使用缓存，重试时强制刷新
      * - 重试时显示"正在重试"状态提示
      */
+    /**
+     * 星原档案语音加载（gamekee v3 结构化接口）。
+     *
+     * 与学生档案的区别：学生语音得靠 WebView 渲染 gamekee 旧站再抓 DOM（6–8 秒），
+     * 星原的语音随详情接口一次返回（text/content/audio 三段俱全），因此这里没有
+     * 重试指数退避那一套——接口失败时仓库已经回落本地缓存，页面照常显示缓存内容；
+     * 真正的"该条目没有语音"（例如奇波）单独给一句明确提示，而不是空列表。
+     */
+    private fun loadAzurVoices(shipName: String, avatarUrl: String, rawEntryUrl: String) {
+        viewModelScope.launch {
+            // 同学生档案：入口可能只有名字（详情页跳转），用库里的 link 补齐 codex 地址
+            val entryUrl = rawEntryUrl.ifBlank {
+                runCatching { shipDao.getShipByName(shipName, ArchiveType.AZUR.name)?.link }
+                    .getOrNull().orEmpty()
+            }
+            if (entryUrl.isBlank()) {
+                _isLoading.value = false
+                _error.value = "缺少条目地址，请从图鉴重新进入"
+                return@launch
+            }
+            _archiveType.value = ArchiveType.AZUR.name
+            _entryUrl.value = entryUrl
+            _studentLink.value = ""
+            _shipName.value = shipName
+            _avatarUrl.value = avatarUrl
+            _isOathed.value = false
+            _isLoading.value = true
+            _error.value = null
+            _retryCount.value = 0
+            _isRetrying.value = false
+            _isCacheHit.value = false
+            _emptyResult.value = false
+
+            figureSyncJob?.cancel()
+            _syncedFigureUrl.value = null
+
+            try {
+                val businessId = entryUrl.substringAfterLast('/').substringBefore('?')
+                val data = azurRepository.loadVoices(shipName, businessId)
+                _voices.value = data.voices
+                _figureUrl.value = data.defaultFigureUrl ?: avatarUrl
+                _wikiUrl.value = entryUrl
+                _isCacheHit.value = data.fromCache
+                // 加载成功但源站没有语音：中性空态，而不是让用户对着"网络错误 + 重试"发呆
+                _emptyResult.value = data.voices.isEmpty()
+                android.util.Log.d(
+                    TAG,
+                    "Azur voices loaded: ${data.voices.size} voices, fromCache=${data.fromCache}, entry=$entryUrl"
+                )
+            } catch (e: Exception) {
+                android.util.Log.w(TAG, "loadAzurVoices failed: ${e.message}")
+                _error.value = e.message ?: "加载语音失败"
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
     private suspend fun loadStudentVoicesWithRetry(
         studentLink: String,
         avatarUrl: String,
@@ -445,6 +544,7 @@ class VoiceViewModel @OptIn(UnstableApi::class)
             )
 
             _voices.value = result.first
+            _emptyResult.value = result.first.isEmpty()
             _figureUrl.value = result.second.ifEmpty { avatarUrl }
             _wikiUrl.value = studentLink
             _isLoading.value = false

@@ -203,7 +203,11 @@ fun StudentGalleryScreen(
     avatarUrl: String,
     state: StudentGalleryState,
     viewModel: StudentGalleryViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** 顶栏副标题：学生档案是「学生画廊」，星原档案传「星原图集」 */
+    subtitle: String = "学生画廊",
+    /** 下载目录名：不同档案的图集分开放，避免混在同一文件夹 */
+    downloadFolder: String = "StudentGallery"
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -225,7 +229,7 @@ fun StudentGalleryScreen(
 
     // downloadImage 包装为 val，避免每次重组重新分配闭包
     // 预编译正则常量，避免每次调用都重新解析 Regex
-    val downloadImage = remember(scope, context, studentName) {
+    val downloadImage = remember(scope, context, studentName, downloadFolder) {
         { url: String, description: String ->
             scope.launch {
                 val safeName = description.ifBlank { url.hashCode().toString() }
@@ -233,7 +237,7 @@ fun StudentGalleryScreen(
                     .take(40)
                 val fileName = "${studentName}_${safeName}.png"
                 when (val result = MediaDownloader.download(
-                    context, url, fileName, "${MediaDownloader.ROOT_DIR}/StudentGallery"
+                    context, url, fileName, "${MediaDownloader.ROOT_DIR}/$downloadFolder"
                 )) {
                     is MediaDownloader.Result.Success -> Toast.makeText(
                         context,
@@ -255,7 +259,7 @@ fun StudentGalleryScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             BlyyTopBar(
                 title = studentName,
-                subtitle = "学生画廊",
+                subtitle = subtitle,
                 onBackClick = onBack
             )
 
@@ -292,7 +296,7 @@ fun StudentGalleryScreen(
                         BlyyEmptyState(
                             icon = Icons.Rounded.BrokenImage,
                             title = "暂无画廊数据",
-                            description = "无法获取该学生的画廊资源，请稍后重试",
+                            description = "无法获取该条目的画廊资源，请稍后重试",
                             actionLabel = "返回",
                             onAction = onBack
                         )

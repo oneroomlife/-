@@ -145,4 +145,13 @@ object CacheNamespaces {
      * 与 [SHIP_LIST] 里的角色档案分开放，避免"取提示"把技能缓存挤掉。
      */
     const val SHIP_SKILLS = "ship_skills"
+
+    /**
+     * 蓝色星原旅谣（gamekee v3）条目快照——详情/语音/图集共用一份。
+     *
+     * 单条记录是一次 `catalog-entries/{id}?view=detail` 的映射结果（属性、技能、
+     * 资料、语音、图集全在里面）。三处页面各取一次会重复请求几十到二百 KB，
+     * 因此按 businessId 缓存整份快照，30 分钟过期。
+     */
+    const val AZUR_V3_ENTRY = "azur_v3_entry"
 }

@@ -1,0 +1,50 @@
+{
+  "catalogRoutes": [
+    {
+      "businessId": "d9rrzj",
+      "catalogKey": "catalog_0523c133016a46db86ca7911f01baaf7",
+      "catalogType": "character",
+      "isDefault": true,
+      "routeSlug": "character",
+      "sortOrder": 0
+    },
+    {
+      "businessId": "lvd7rb",
+      "catalogKey": "catalog_20423fa6209e470592e7b8f4c3e0b181",
+      "catalogType": "custom",
+      "isDefault": false,
+      "routeSlug": "catalog-0e7e762e",
+      "sortOrder": 3
+    }
+  ],
+  "catalogs": [
+    {
+      "adapterKey": "generic-json-v1",
+      "catalogKey": "catalog_0523c133016a46db86ca7911f01baaf7",
+      "detailPrefix": "t",
+      "displayMode": "standalone",
+      "hasIndependentCode": false,
+      "iconUrl": "",
+      "name": "角色图鉴",
+      "settings": {
+        "loadItemJson": true,
+        "templateRef": "manual-575dff62134d4a589284fd1b/characters"
+      },
+      "sourceUrl": "http://10.22.11.49/g/azur-promilia/data/compact/characters/index.json"
+    },
+    {
+      "adapterKey": "generic-json-v1",
+      "catalogKey": "catalog_20423fa6209e470592e7b8f4c3e0b181",
+      "detailPrefix": "",
+      "displayMode": "modal",
+      "hasIndependentCode": true,
+      "iconUrl": "",
+      "name": "奇波图鉴",
+      "settings": {
+        "loadItemJson": false,
+        "templateRef": "azur/catalog_20423fa6209e470592e7b8f4c3e0b181"
+      },
+      "sourceUrl": "http://10.22.11.49/g/azur-promilia/data/compact/pets/index.json"
+    }
+  ]
+}

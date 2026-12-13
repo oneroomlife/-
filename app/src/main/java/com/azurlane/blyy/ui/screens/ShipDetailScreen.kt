@@ -60,6 +60,7 @@ import com.azurlane.blyy.ui.theme.AppSpacing
 import com.azurlane.blyy.ui.theme.AppTypography
 import com.azurlane.blyy.util.CustomAvatarManager
 import com.azurlane.blyy.util.LocalAvatarResolver
+import com.azurlane.blyy.viewmodel.ArchiveType
 import com.azurlane.blyy.viewmodel.ShipDetailUiState
 import com.azurlane.blyy.viewmodel.ShipDetailViewModel
 
@@ -81,11 +82,14 @@ fun ShipDetailScreen(
     onBack: () -> Unit,
     onOpenVoice: (String, String) -> Unit,
     onOpenGallery: (String, String) -> Unit,
-    onOpenWiki: (String) -> Unit,
+    /** (条目名, 详情页直链)；直链为空时由调用方按档案类型兜底（biligame wiki 等） */
+    onOpenWiki: (String, String) -> Unit,
     viewModel: ShipDetailViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var tabIndex by remember { mutableIntStateOf(0) }
+    // 星原档案（gamekee v3）的资料来源不同：没有"装备"这一栏，但有完整的资料与故事
+    val isAzur = ArchiveType.fromNameOrNull(archiveType) == ArchiveType.AZUR
 
     LaunchedEffect(shipName, archiveType) {
         viewModel.load(shipName, archiveType)
@@ -95,7 +99,7 @@ fun ShipDetailScreen(
         topBar = {
             BlyyTopBar(
                 title = shipName,
-                subtitle = "舰娘档案",
+                subtitle = ArchiveType.fromNameOrNull(archiveType)?.galleryTitle ?: "舰娘档案",
                 onBackClick = onBack,
                 actions = {
                     IconButton(onClick = { viewModel.refresh() }, enabled = !state.isRefreshing) {
@@ -105,7 +109,7 @@ fun ShipDetailScreen(
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    IconButton(onClick = { onOpenWiki(shipName) }) {
+                    IconButton(onClick = { onOpenWiki(shipName, state.ship?.link.orEmpty()) }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                             contentDescription = "在 Wiki 打开",
@@ -139,7 +143,12 @@ fun ShipDetailScreen(
                     HeroCard(state = state, onOpenVoice = onOpenVoice, onOpenGallery = onOpenGallery)
                 }
                 item(key = "tabs") {
-                    val tabs = listOf("属性", "技能", "装备", "档案")
+                    // 星原档案没有装备栏，改用「资料 / 故事」两栏承载 profile 与 story 字段
+                    val tabs = if (isAzur) {
+                        listOf("属性", "技能", "资料", "故事")
+                    } else {
+                        listOf("属性", "技能", "装备", "档案")
+                    }
                     BlyyTabRow(
                         tabs = tabs,
                         selectedIndex = tabIndex,
@@ -153,8 +162,16 @@ fun ShipDetailScreen(
                     when (tabIndex) {
                         0 -> statsItems(state.detail)
                         1 -> skillItems(state.detail)
-                        2 -> equipmentItems(state.detail)
-                        else -> profileItems(state, onOpenWiki = onOpenWiki)
+                        2 -> if (isAzur) {
+                            azurProfileItems(state, onOpenWiki = onOpenWiki)
+                        } else {
+                            equipmentItems(state.detail)
+                        }
+                        else -> if (isAzur) {
+                            azurStoryItems(state.detail)
+                        } else {
+                            profileItems(state, onOpenWiki = onOpenWiki)
+                        }
                     }
                 }
 
@@ -538,7 +555,7 @@ private fun SectionLabel(text: String, trailing: String? = null) {
 
 private fun androidx.compose.foundation.lazy.LazyListScope.profileItems(
     state: ShipDetailUiState,
-    onOpenWiki: (String) -> Unit
+    onOpenWiki: (String, String) -> Unit
 ) {
     val profile = state.profile
     val rows = buildList {
@@ -585,7 +602,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.profileItems(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center
         ) {
-            FilledTonalButton(onClick = { onOpenWiki(state.shipName) }) {
+            FilledTonalButton(onClick = { onOpenWiki(state.shipName, state.ship?.link.orEmpty()) }) {
                 Icon(
                     Icons.AutoMirrored.Rounded.OpenInNew,
                     contentDescription = null,
@@ -594,6 +611,94 @@ private fun androidx.compose.foundation.lazy.LazyListScope.profileItems(
                 Spacer(modifier = Modifier.width(AppSpacing.Xxs))
                 Text("在 Wiki 查看完整资料")
             }
+        }
+    }
+}
+
+/**
+ * 星原档案「资料」栏：所属 / 种族 / 生日 / 武器类型 / 战斗特色 / 主属性 …
+ *
+ * 维度与顺序都由源站下发（`asoraProfile` + `traits`），这里只做渲染，
+ * 不写死任何字段名 —— 源站加一栏（例如「时装日期」）不需要改客户端。
+ */
+private fun androidx.compose.foundation.lazy.LazyListScope.azurProfileItems(
+    state: ShipDetailUiState,
+    onOpenWiki: (String, String) -> Unit
+) {
+    val rows = state.detail.profile
+    if (rows.isEmpty()) {
+        item(key = "azur_profile_empty") {
+            EmptyHint("资料暂缺，可前往 Wiki 查看完整设定")
+        }
+    } else {
+        item(key = "azur_profile_header") {
+            // 段名跟随源站：角色是「角色资料」、奇波是「奇波资料」
+            SectionLabel(
+                text = state.detail.profileTitle.ifBlank { "角色资料" },
+                trailing = "${rows.size} 项"
+            )
+        }
+        items(rows, key = { "azur_profile_${it.label}" }) { row -> StatRowItem(row) }
+    }
+    item(key = "azur_profile_wiki") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            FilledTonalButton(onClick = { onOpenWiki(state.shipName, state.ship?.link.orEmpty()) }) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(AppSpacing.Xxs))
+                Text("在 Wiki 查看完整资料")
+            }
+        }
+    }
+}
+
+/**
+ * 星原档案「故事」栏：角色介绍正文 + 台词。
+ *
+ * 源站把这两段放在「角色资料」段落里（`text` / `quote`），也有的条目只有 `story`，
+ * 映射层已经统一进了 [ShipDetail.story] 与 [ShipDetail.quote]。
+ */
+private fun androidx.compose.foundation.lazy.LazyListScope.azurStoryItems(detail: ShipDetail) {
+    if (detail.story.isBlank() && detail.quote.isBlank()) {
+        item(key = "azur_story_empty") { EmptyHint("暂无故事文本") }
+        return
+    }
+    if (detail.story.isNotBlank()) {
+        item(key = "azur_story_header") {
+            SectionLabel(text = if (detail.profileTitle.contains("奇波")) "奇波故事" else "角色故事")
+        }
+        item(key = "azur_story_body") {
+            Text(
+                text = detail.story,
+                style = AppTypography.BodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(AppSpacing.Corner.Sm))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(AppSpacing.Md)
+            )
+        }
+    }
+    if (detail.quote.isNotBlank()) {
+        item(key = "azur_quote_header") { SectionLabel(text = "台词") }
+        item(key = "azur_quote_body") {
+            Text(
+                text = detail.quote,
+                style = AppTypography.BodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(AppSpacing.Corner.Sm))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                    .padding(AppSpacing.Md)
+            )
         }
     }
 }

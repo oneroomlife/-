@@ -129,11 +129,14 @@ fun HomeScreen(
     // openWiki 包装为 remember 化的 val，避免每次重组重新分配闭包
     val openWiki = remember(context) {
         { ship: Ship ->
-            val url = if (ship.archiveType == com.azurlane.blyy.viewmodel.ArchiveType.STUDENT.name) {
-                // 学生档案（蔚蓝档案）：link 已存储 gamekee 学生详情页完整 URL
-                ship.link.ifBlank { "https://www.gamekee.com/ba/" }
+            // 非船坞档案（学生 / 星原）的 link 就是源站详情页完整 URL，直接打开；
+            // 船坞的 link 只是 biligame wiki 的舰名后缀，需要按舰名拼 URL
+            val archive = com.azurlane.blyy.viewmodel.ArchiveType.fromNameOrNull(ship.archiveType)
+            val url = if (archive != null && archive != com.azurlane.blyy.viewmodel.ArchiveType.DOCK &&
+                ship.link.isNotBlank()
+            ) {
+                ship.link
             } else {
-                // 舰娘档案（碧蓝航线）：构建 biligame wiki URL
                 val processedName = ship.name
                     .replace(".改", "")
                     .replace("改", "")

@@ -68,6 +68,7 @@ import com.azurlane.blyy.data.local.PlayLaterItem
 import com.azurlane.blyy.data.model.VoiceLanguage
 import com.azurlane.blyy.data.model.VoiceLine
 import com.azurlane.blyy.ui.components.BlyyBottomSheet
+import com.azurlane.blyy.ui.components.BlyyEmptyState
 import com.azurlane.blyy.ui.components.BlyyErrorState
 import com.azurlane.blyy.ui.components.BlyyPanel
 import com.azurlane.blyy.ui.components.BlyySkeletonList
@@ -77,6 +78,7 @@ import com.azurlane.blyy.ui.components.VoiceCardPreviewOverlay
 import com.azurlane.blyy.ui.theme.LocalUiStyle
 import com.azurlane.blyy.ui.theme.isCommandCenter
 import com.azurlane.blyy.ui.theme.*
+import com.azurlane.blyy.viewmodel.ArchiveType
 import com.azurlane.blyy.viewmodel.PlayerUiState
 import com.azurlane.blyy.viewmodel.PlayerViewModel
 import com.azurlane.blyy.viewmodel.PlayMode
@@ -170,9 +172,9 @@ fun VoiceScreenContent(
 
     // 头像解析链与船坞列表完全一致：自定义头像 > 本地高清 assets（誓约优先 _h 婚皮）> 网络 URL。
     // 以前这里直接用 voiceState.avatarUrl，导致从船坞点进来明明有本地图，语音页却一直拉网页图。
-    val archiveType = remember(voiceState.studentLink) {
-        if (voiceState.studentLink.isNotEmpty()) "STUDENT" else "DOCK"
-    }
+    // 档案类型由 ViewModel 直接给出（DOCK / STUDENT / AZUR），
+    // 不再靠"有没有 studentLink"猜——星原档案也有 link，猜法会把它误判成 DOCK
+    val archiveType = voiceState.archiveType
     val avatarRevision by CustomAvatarManager.revision.collectAsStateWithLifecycle()
     val effectiveAvatarUrl = remember(
         voiceState.shipName,
@@ -480,10 +482,7 @@ fun VoiceScreenContent(
                     onBack = onBack,
                     scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(),
                     onOpenDetail = {
-                        onOpenDetail(
-                            voiceState.shipName,
-                            if (voiceState.studentLink.isNotEmpty()) "STUDENT" else "DOCK"
-                        )
+                        onOpenDetail(voiceState.shipName, voiceState.archiveType)
                     }
                 )
             },
@@ -507,16 +506,57 @@ fun VoiceScreenContent(
                     BlyyErrorState(
                         message = voiceState.error,
                         onRetry = {
-                            if (voiceState.studentLink.isNotEmpty()) {
-                                onVoiceIntent(
+                            when (voiceState.archiveType) {
+                                ArchiveType.STUDENT.name -> onVoiceIntent(
                                     VoiceIntent.LoadStudentVoices(
                                         voiceState.shipName,
                                         voiceState.avatarUrl,
-                                        voiceState.studentLink
+                                        voiceState.entryUrl
                                     )
                                 )
-                            } else {
-                                onVoiceIntent(VoiceIntent.LoadVoices(voiceState.shipName, voiceState.avatarUrl))
+                                ArchiveType.AZUR.name -> onVoiceIntent(
+                                    VoiceIntent.LoadAzurVoices(
+                                        voiceState.shipName,
+                                        voiceState.avatarUrl,
+                                        voiceState.entryUrl
+                                    )
+                                )
+                                else -> onVoiceIntent(
+                                    VoiceIntent.LoadVoices(voiceState.shipName, voiceState.avatarUrl)
+                                )
+                            }
+                        }
+                    )
+                }
+            } else if (voiceState.voices.isEmpty() && voiceState.emptyResult) {
+                // 加载成功、源站没有这个条目的语音（奇波等）——中性空态，不是故障。
+                // 之前这里走的是"错误 + 重试"，用户会以为是网络问题，反复重试也不会有结果。
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = innerPadding.calculateTopPadding()),
+                    contentAlignment = Alignment.Center
+                ) {
+                    BlyyEmptyState(
+                        icon = Icons.Rounded.MusicOff,
+                        title = "暂无语音资料",
+                        description = "源站未收录该条目的语音，可稍后刷新或前往对应 Wiki 查看",
+                        actionLabel = "刷新试试",
+                        onAction = {
+                            when (voiceState.archiveType) {
+                                ArchiveType.STUDENT.name -> onVoiceIntent(
+                                    VoiceIntent.LoadStudentVoices(
+                                        voiceState.shipName, voiceState.avatarUrl, voiceState.entryUrl
+                                    )
+                                )
+                                ArchiveType.AZUR.name -> onVoiceIntent(
+                                    VoiceIntent.LoadAzurVoices(
+                                        voiceState.shipName, voiceState.avatarUrl, voiceState.entryUrl
+                                    )
+                                )
+                                else -> onVoiceIntent(
+                                    VoiceIntent.LoadVoices(voiceState.shipName, voiceState.avatarUrl)
+                                )
                             }
                         }
                     )

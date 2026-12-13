@@ -109,7 +109,7 @@ class PlayerSettingsDataStore @Inject constructor(
         private val DYNAMIC_COLOR_KEY = booleanPreferencesKey("dynamic_color_enabled")
         private val HIDE_STATUS_BAR_KEY = booleanPreferencesKey("hide_status_bar")
 
-        // 船坞顶栏「舰娘/学生」档案切换按钮开关（关闭后隐藏切换器，顶栏自动回收空间）
+        // 图鉴顶栏「舰娘/学生/星原」档案切换按钮开关（关闭后隐藏切换器，顶栏自动回收空间）
         private val SHOW_ARCHIVE_SWITCHER_KEY = booleanPreferencesKey("show_archive_switcher")
 
         // 游戏资源导入页排序方案（"name_asc" / "time_desc"，空 = 默认名称正序）
@@ -239,9 +239,12 @@ class PlayerSettingsDataStore @Inject constructor(
         /** 迁移/清理时识别旧排行榜遗留 key（含旧昵称，迁移后删除） */
         private const val LEGACY_LEADERBOARD_KEY_PREFIX = "leaderboard_"
 
-        // 档案缓存时间戳（DOCK/STUDENT 各一份），用于多级缓存过期策略
-        private val ARCHIVE_CACHE_TIMESTAMP_DOCK_KEY = androidx.datastore.preferences.core.longPreferencesKey("archive_cache_ts_dock")
-        private val ARCHIVE_CACHE_TIMESTAMP_STUDENT_KEY = androidx.datastore.preferences.core.longPreferencesKey("archive_cache_ts_student")
+        // 档案缓存时间戳（每个档案一份），用于多级缓存过期策略。
+        // 按 `archive_cache_ts_<档案名小写>` 动态生成，而不是 DOCK/STUDENT 两个常量：
+        // 档案从 2 个涨到 3 个（蓝原）时，旧的"非 STUDENT 即 DOCK"写法会让
+        // 新档案和船坞共用同一个时间戳，刷新其中一个就把另一个的过期判定搞乱。
+        private fun archiveTimestampKey(archiveType: String): androidx.datastore.preferences.core.Preferences.Key<Long> =
+            androidx.datastore.preferences.core.longPreferencesKey("archive_cache_ts_" + archiveType.lowercase())
 
         // ── 自定义 App 图标 ──
         /** 当前图标类型（DEFAULT / CLASSIC / BLUE / PURPLE / CUSTOM），对应 AppIconType 枚举 */
@@ -401,7 +404,7 @@ class PlayerSettingsDataStore @Inject constructor(
     /** 沉浸式：隐藏状态栏，默认开启。用户可从屏幕顶部下滑临时呼出（sticky immersive） */
     val hideStatusBar: Flow<Boolean> = safeData.map { it[HIDE_STATUS_BAR_KEY] ?: true }
 
-    /** 船坞顶栏「舰娘/学生」档案切换按钮，默认开启；关闭后隐藏切换器并自动回收顶栏空间 */
+    /** 图鉴顶栏「舰娘/学生/星原」档案切换按钮，默认开启；关闭后隐藏切换器并自动回收顶栏空间 */
     val showArchiveSwitcher: Flow<Boolean> = safeData.map { it[SHOW_ARCHIVE_SWITCHER_KEY] ?: true }
 
     /**
@@ -1363,13 +1366,12 @@ class PlayerSettingsDataStore @Inject constructor(
     /** 获取档案缓存时间戳，返回 0 表示无缓存 */
     suspend fun getArchiveCacheTimestamp(archiveType: String): Long {
         val prefs = safeData.first()
-        val key = if (archiveType == "STUDENT") ARCHIVE_CACHE_TIMESTAMP_STUDENT_KEY else ARCHIVE_CACHE_TIMESTAMP_DOCK_KEY
-        return prefs[key] ?: 0L
+        return prefs[archiveTimestampKey(archiveType)] ?: 0L
     }
 
     /** 写入档案缓存时间戳 */
     suspend fun setArchiveCacheTimestamp(archiveType: String) {
-        val key = if (archiveType == "STUDENT") ARCHIVE_CACHE_TIMESTAMP_STUDENT_KEY else ARCHIVE_CACHE_TIMESTAMP_DOCK_KEY
+        val key = archiveTimestampKey(archiveType)
         context.dataStore.edit { it[key] = System.currentTimeMillis() }
     }
 

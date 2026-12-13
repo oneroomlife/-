@@ -160,7 +160,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.SwapHoriz,
                         title = "档案切换按钮",
                         description = if (archiveSwitcherChecked) {
-                            "在船坞顶栏显示舰娘/学生切换按钮"
+                            "在船坞顶栏显示舰娘/学生/星原切换按钮"
                         } else {
                             "已隐藏，船坞顶栏自动回收按钮空间"
                         },

@@ -284,16 +284,19 @@ class GuessShipViewModel @Inject constructor(
     /**
      * 当前玩法的候选舰娘池。
      *
-     * 识技能的题面来自 wiki 舰船页的技能表，而学生档案（蔚蓝档案）根本没有技能表；
-     * 混进来只会白白多一次网络请求再被判定"无技能"，因此这里先按档案类型收窄。
+     * 三种玩法（识立绘 / 识语音 / 识技能）考的都是**碧蓝航线**的舰娘：
+     * 题库来自 biligame wiki（立绘、语音、技能表）。其余档案混进来会出事：
+     * - 学生档案（蔚蓝档案）根本没有技能表，识技能会白跑一次网络再判"无技能"；
+     * - 星原档案（蓝色星原旅谣）的角色形象/语音与碧蓝航线完全不同，玩家无法作答。
+     *
+     * 因此候选池按档案类型收窄到船坞。极端情况下（船坞还没同步完成、库里有数据
+     * 但都是别的档案）退回全量，保证游戏始终可玩——这是原来的 `ifEmpty { all }` 语义。
      */
     private fun candidateShips(): List<Ship> {
         val all = allShipsCache
         if (all.isEmpty()) return all
-        return when (_uiState.value.mode) {
-            GuessMode.SKILL -> all.filter { it.archiveType == ArchiveType.DOCK.name }.ifEmpty { all }
-            else -> all
-        }
+        val dock = all.filter { it.archiveType == ArchiveType.DOCK.name }
+        return dock.ifEmpty { all }
     }
 
     fun loadNextQuestion() {

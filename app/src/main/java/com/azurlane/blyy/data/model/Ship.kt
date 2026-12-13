@@ -26,7 +26,7 @@ data class Ship(
     val faction: String,  // 皇家, 白鹰... / 学园...
     val extra: String,    // 改造, META... / 角色定位...
 
-    val archiveType: String = "DOCK", // DOCK or STUDENT
+    val archiveType: String = "DOCK", // DOCK / STUDENT / AZUR（见 ArchiveType）
     val isFavorite: Boolean = false, // 用户收藏状态
     // 学生档案 14 维筛选数据（JSON 格式，仅 STUDENT 有效；DOCK 为空字符串）
     val filterData: String = "",

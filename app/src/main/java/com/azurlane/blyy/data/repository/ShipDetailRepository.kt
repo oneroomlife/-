@@ -2,9 +2,11 @@ package com.azurlane.blyy.data.repository
 
 import android.util.Log
 import com.azurlane.blyy.data.local.ShipCacheDao
+import com.azurlane.blyy.data.local.ShipDao
 import com.azurlane.blyy.data.model.ShipDetail
 import com.azurlane.blyy.data.model.SkillRow
 import com.azurlane.blyy.util.NetworkHelper
+import com.azurlane.blyy.viewmodel.ArchiveType
 import com.azurlane.blyy.util.wiki.WikiShipDetailParser
 import com.azurlane.blyy.util.wiki.WikiUrls
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +28,9 @@ import javax.inject.Singleton
 @Singleton
 class ShipDetailRepository @Inject constructor(
     private val shipCacheDao: ShipCacheDao,
-    private val networkHelper: NetworkHelper
+    private val networkHelper: NetworkHelper,
+    private val shipDao: ShipDao,
+    private val azurRepository: AzurRepository
 ) {
 
     private companion object {
@@ -48,6 +52,19 @@ class ShipDetailRepository @Inject constructor(
         archiveType: String = "DOCK",
         forceRefresh: Boolean = false
     ): ShipDetail = withContext(Dispatchers.IO) {
+        // 星原档案（gamekee v3）走结构化接口，没有 wiki 页面可抓。
+        // 必须在通用缓存判断**之前**分派：缓存新鲜度（TTL）由 AzurRepository 统一裁决，
+        // 否则这里先行命中 Room 会让过期详情永远不刷新。
+        if (ArchiveType.fromNameOrNull(archiveType) == ArchiveType.AZUR) {
+            val ship = runCatching { shipDao.getShipByName(shipName, archiveType) }.getOrNull()
+            val businessId = azurRepository.businessIdOf(ship)
+            if (businessId.isBlank()) {
+                Log.w(TAG, "星原详情缺少 businessId：$shipName")
+                return@withContext readCache(shipName, archiveType) ?: ShipDetail()
+            }
+            return@withContext azurRepository.loadDetail(shipName, businessId, forceRefresh)
+        }
+
         if (!forceRefresh) {
             readCache(shipName, archiveType)?.takeIf { !it.isEmpty }?.let { return@withContext it }
         }

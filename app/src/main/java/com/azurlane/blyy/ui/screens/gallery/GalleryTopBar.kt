@@ -106,10 +106,8 @@ internal fun AdaptiveGalleryTopBar(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val haptic = rememberBlyyHaptics()
-    val entityLabel = when (archiveType) {
-        com.azurlane.blyy.viewmodel.ArchiveType.DOCK -> "舰娘"
-        com.azurlane.blyy.viewmodel.ArchiveType.STUDENT -> "学生"
-    }
+    // 通称（“舰娘 / 学生 / 角色”）统一由 ArchiveType 提供，新增档案无需再改这里
+    val entityLabel = archiveType.subjectLabel
 
     // 搜索展开态：收起时仅显示搜索按钮，展开后切换为搜索框 + 筛选
     // rememberSaveable：旋转/进程死亡后恢复展开态，避免输入到一半搜索面板凭空收起
@@ -965,10 +963,9 @@ private fun CompactArchiveSwitcher(
     val isCommandCenter = LocalUiStyle.current.isCommandCenter()
     val accentColor = MaterialTheme.colorScheme.primary
 
-    val tabs = listOf(
-        com.azurlane.blyy.viewmodel.ArchiveType.DOCK to "舰娘",
-        com.azurlane.blyy.viewmodel.ArchiveType.STUDENT to "学生"
-    )
+    // 切换项集中由 ArchiveType.switcherOrder 定义：新增档案只改枚举，不改 UI
+    val tabs = com.azurlane.blyy.viewmodel.ArchiveType.switcherOrder
+        .map { it to it.switcherLabel }
 
     // 根据 UI 风格切换容器配色：
     // - Command Center：HUD 玻璃面板色（AppColors.Panel）

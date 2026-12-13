@@ -174,6 +174,8 @@ fun AppContent() {
             currentDestination?.route?.startsWith("gallery/") != true &&
             currentDestination?.route?.startsWith("student_voice/") != true &&
             currentDestination?.route?.startsWith("student_gallery/") != true &&
+            currentDestination?.route?.startsWith("azur_voice/") != true &&
+            currentDestination?.route?.startsWith("azur_gallery/") != true &&
             currentDestination?.route?.startsWith("guess_image") != true &&
             currentDestination?.route?.startsWith("guess_voice") != true &&
             currentDestination?.route?.startsWith("guess_skill") != true &&
@@ -445,10 +447,7 @@ fun AppContent() {
                         val showArchiveSwitcher by settingsViewModel.showArchiveSwitcher.collectAsStateWithLifecycle()
                         // 档案类型变化时同步底部导航标签：DOCK→"船坞"，STUDENT→"成员"
                         LaunchedEffect(state.archiveType) {
-                            galleryLabel = when (state.archiveType) {
-                                ArchiveType.STUDENT -> "成员"
-                                ArchiveType.DOCK -> "船坞"
-                            }
+                            galleryLabel = state.archiveType.navLabel
                         }
                         GalleryScreen(
                             state = state,
@@ -460,12 +459,14 @@ fun AppContent() {
                                 when (state.archiveType) {
                                     ArchiveType.DOCK -> navController.navigate("voice/${ship.name}?avatarUrl=${Uri.encode(ship.avatarUrl)}")
                                     ArchiveType.STUDENT -> navController.navigate("student_voice/${ship.name}?avatarUrl=${Uri.encode(ship.avatarUrl)}&studentLink=${Uri.encode(ship.link)}")
+                                    ArchiveType.AZUR -> navController.navigate("azur_voice/${ship.name}?avatarUrl=${Uri.encode(ship.avatarUrl)}&entryUrl=${Uri.encode(ship.link)}")
                                 }
                             },
                             onShowGallery = { ship ->
                                 when (state.archiveType) {
                                     ArchiveType.DOCK -> navController.navigate("gallery/${ship.name}?avatarUrl=${Uri.encode(ship.avatarUrl)}")
                                     ArchiveType.STUDENT -> navController.navigate("student_gallery/${ship.name}?avatarUrl=${Uri.encode(ship.avatarUrl)}&studentLink=${Uri.encode(ship.link)}")
+                                    ArchiveType.AZUR -> navController.navigate("azur_gallery/${ship.name}?avatarUrl=${Uri.encode(ship.avatarUrl)}&entryUrl=${Uri.encode(ship.link)}")
                                 }
                             },
                             // 自定义头像：立绘选择页（菜单层已限定 DOCK，此处再兜底一次）
@@ -611,7 +612,9 @@ fun AppContent() {
                         val viewModel: VoiceViewModel = hiltViewModel()
 
                         LaunchedEffect(studentName, avatarUrl, studentLink) {
-                            if (studentName.isNotEmpty() && avatarUrl.isNotEmpty() && studentLink.isNotEmpty()) {
+                            // 链接可能为空（详情页入口只带名字）：ViewModel 会回查数据库补齐，
+                            // 因此这里只挡"没名字"这一种情况，否则页面永远是空语音
+                            if (studentName.isNotEmpty()) {
                                 viewModel.onIntent(
                                     VoiceIntent.LoadStudentVoices(studentName, avatarUrl, studentLink)
                                 )
@@ -644,9 +647,9 @@ fun AppContent() {
                         val viewModel: StudentGalleryViewModel = hiltViewModel()
                         val galleryState by viewModel.state.collectAsStateWithLifecycle()
 
-                        LaunchedEffect(studentLink) {
-                            if (studentLink.isNotEmpty()) {
-                                viewModel.loadGallery(studentLink)
+                        LaunchedEffect(studentName, studentLink) {
+                            if (studentName.isNotEmpty()) {
+                                viewModel.loadGallery(studentName, studentLink)
                             }
                         }
 
@@ -656,6 +659,74 @@ fun AppContent() {
                             state = galleryState,
                             viewModel = viewModel,
                             onBack = { navController.popBackStack() }
+                        )
+                    }
+                    composable(
+                        route = "azur_voice/{name}?avatarUrl={avatarUrl}&entryUrl={entryUrl}",
+                        arguments = listOf(
+                            navArgument("name") { type = NavType.StringType },
+                            navArgument("avatarUrl") {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            },
+                            navArgument("entryUrl") { type = NavType.StringType }
+                        )
+                    ) { backStackEntry ->
+                        val name = backStackEntry.arguments?.getString("name") ?: ""
+                        val avatarUrl = backStackEntry.arguments?.getString("avatarUrl") ?: ""
+                        val entryUrl = backStackEntry.arguments?.getString("entryUrl") ?: ""
+                        val viewModel: VoiceViewModel = hiltViewModel()
+
+                        LaunchedEffect(name, avatarUrl, entryUrl) {
+                            // 同学生档案：entryUrl 为空时由 ViewModel 回查数据库补齐 codex 地址
+                            if (name.isNotEmpty()) {
+                                viewModel.onIntent(VoiceIntent.LoadAzurVoices(name, avatarUrl, entryUrl))
+                            }
+                        }
+
+                        VoiceScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenDetail = { detailName, archive ->
+                                navController.navigate(
+                                    "ship_detail/${Uri.encode(detailName)}?archiveType=$archive"
+                                ) { launchSingleTop = true }
+                            },
+                            sharedTransitionScope = this@SharedTransitionLayout,
+                            animatedContentScope = this,
+                            voiceViewModel = viewModel
+                        )
+                    }
+                    composable(
+                        route = "azur_gallery/{name}?avatarUrl={avatarUrl}&entryUrl={entryUrl}",
+                        arguments = listOf(
+                            navArgument("name") { type = NavType.StringType },
+                            navArgument("avatarUrl") {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            },
+                            navArgument("entryUrl") { type = NavType.StringType }
+                        )
+                    ) { backStackEntry ->
+                        val name = backStackEntry.arguments?.getString("name") ?: ""
+                        val avatarUrl = backStackEntry.arguments?.getString("avatarUrl") ?: ""
+                        val entryUrl = backStackEntry.arguments?.getString("entryUrl") ?: ""
+                        val viewModel: StudentGalleryViewModel = hiltViewModel()
+                        val galleryState by viewModel.state.collectAsStateWithLifecycle()
+
+                        LaunchedEffect(name, entryUrl) {
+                            if (name.isNotEmpty()) {
+                                viewModel.loadAzurGallery(name, entryUrl)
+                            }
+                        }
+
+                        StudentGalleryScreen(
+                            studentName = name,
+                            avatarUrl = avatarUrl,
+                            state = galleryState,
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                            subtitle = "星原图集",
+                            downloadFolder = "AzurGallery"
                         )
                     }
                     composable("guess_image") {
@@ -745,32 +816,43 @@ fun AppContent() {
                             archiveType = detailArchive,
                             onBack = { navController.popBackStack() },
                             onOpenVoice = { name, avatar ->
-                                if (detailArchive == "STUDENT") {
-                                    navController.navigate(
+                                when (ArchiveType.fromNameOrNull(detailArchive)) {
+                                    ArchiveType.STUDENT -> navController.navigate(
                                         "student_voice/${Uri.encode(name)}?avatarUrl=${Uri.encode(avatar)}&studentLink="
                                     )
-                                } else {
-                                    navController.navigate(
+                                    ArchiveType.AZUR -> navController.navigate(
+                                        "azur_voice/${Uri.encode(name)}?avatarUrl=${Uri.encode(avatar)}&entryUrl="
+                                    )
+                                    else -> navController.navigate(
                                         "voice/${Uri.encode(name)}?avatarUrl=${Uri.encode(avatar)}"
                                     )
                                 }
                             },
                             onOpenGallery = { name, avatar ->
-                                if (detailArchive == "STUDENT") {
-                                    navController.navigate(
+                                when (ArchiveType.fromNameOrNull(detailArchive)) {
+                                    ArchiveType.STUDENT -> navController.navigate(
                                         "student_gallery/${Uri.encode(name)}?avatarUrl=${Uri.encode(avatar)}&studentLink="
                                     )
-                                } else {
-                                    navController.navigate(
+                                    ArchiveType.AZUR -> navController.navigate(
+                                        "azur_gallery/${Uri.encode(name)}?avatarUrl=${Uri.encode(avatar)}&entryUrl="
+                                    )
+                                    else -> navController.navigate(
                                         "gallery/${Uri.encode(name)}?avatarUrl=${Uri.encode(avatar)}"
                                     )
                                 }
                             },
-                            onOpenWiki = { name ->
+                            onOpenWiki = { name, link ->
+                                // 星原/学生档案的 link 就是详情页完整 URL，直接打开；
+                                // 船坞的 link 只是 biligame wiki 的舰名后缀，按舰名拼 URL
                                 runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(WikiUrls.page(name)))
-                                    )
+                                    val url = when {
+                                        ArchiveType.fromNameOrNull(detailArchive) == ArchiveType.AZUR &&
+                                            link.isNotBlank() -> link
+                                        ArchiveType.fromNameOrNull(detailArchive) == ArchiveType.STUDENT &&
+                                            link.isNotBlank() -> link
+                                        else -> WikiUrls.page(name)
+                                    }
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                 }
                             }
                         )
