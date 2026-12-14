@@ -879,3 +879,59 @@ ffmpeg -i v.mp4 -vf fps=60 frames/f%04d.png     # 逐帧
 新增测试（都带真机数据）：`Spine4AnimationPolicyTest`（2B/22/zhaohe_4 的真实动画名与时长）、
 `Spine4FramingSamplerTest`（`stand` 的 10 帧真实包围盒，验证走位帧不会主导取景）、
 `Spine4FramingRuleTest`。
+
+## 16. 动态皮肤「只显示背景、人物消失」——多套骨骼叠加渲染（2026-12-14）
+
+### 16.1 人物消失：动态皮肤其实是**多套骨骼叠加**
+
+**现象**：`逸仙·膏发凝脂`（`spinepainting/yixian_2`）打开只有场景/屏风，没有人物。
+
+**根因**：一个动态皮肤包里常有多套骨骼，它们是游戏里**同一场景的不同图层**，
+各播各的动画、在同一条时间轴上叠加渲染。实测：
+
+```
+yixian_2      yixian_2B  canvas  716×587   slots   1   regions 1     ← 背景（整张远景）
+              yixian_2M  canvas  819×707   slots  20   regions 20    ← 中景（屏风/桌案）
+              yixian_2T  canvas  438×518   slots  75   regions 68    ← 人物（手臂/伞…）
+
+buleisite     buleisite_B    canvas 2662×1539  slots 121  ← 背景
+              buleisite_T    canvas 3066×1660  slots 187  ← 人物
+              buleisite_T_hx canvas 3066×1660  slots 189  ← 人物换装变体
+```
+
+三层的世界坐标中心都落在 x≈0~27（同一坐标系），因此可以直接叠着画。
+旧实现只渲染 `primary` 一套骨骼，而 `primary` 恰好被选成 `2M`（中景），
+**人物层 `2T` 从未参与渲染** —— 这就是「只有背景、人物消失」。
+
+**修复**（`ui/components/SpineLayerPolicy.kt` + `Spine4SdView`）：
+
+1. **层级识别**：层标是紧贴结尾的单个字母 `B`(背景) / `M`(中景) / `T`(人物)，
+   前面可能是数字（`yixian_2B`）也可能是下划线（`buleisite_B`）。
+   必须排除 `2B`、`2B_2`（舰名）、`lafeiII_4`、`zhaohe_4`（数字结尾）——
+   判定条件是「去掉层标后的 base 至少含一个字母」。
+2. **绘制顺序**：`B → M → T`。
+3. **换装去重**：同一图层的变体（`T` 与 `T_hx`）只保留一套（优先 `primary`），
+   否则两个人物会重叠。
+4. **单骨骼资源零改动**：只有识别出 ≥2 个不同图层才叠放；`feiteliedadi`、
+   `zhaohe_4`、`2B_2` 仍是单层（日志 `layers=[zhaohe_4]`）。
+5. **取景合并**：取景框从「面积中位数那一帧」改为「包住**所有图层**的并集」，
+   否则背景层会被按中景/人物的框裁掉一块（实测逸仙左侧出现弧形缺口）。
+6. **交互只作用于有该动画的层**：点击随机动作时逐层检查动画名，
+   避免拿人物层的动画去驱动背景层。
+
+真机验证（`spinepainting/yixian_2`）：
+
+```
+取景采样：normal 12 帧 …画布=716x587 / 819x707 / 438x518
+Spine 4.x 加载成功：yixian_2M layers=[yixian_2B, yixian_2M, yixian_2T]
+```
+
+`buleisite` → `layers=[buleisite_B, buleisite_T]`；`zhaohe_4` → `layers=[zhaohe_4]`（无回归）。
+
+| 修复前（只有场景，人物消失） | 修复后（背景+中景+人物） |
+| --- | --- |
+| — | [多图层-逸仙-人物完整.png](screenshots/gameimport/多图层-逸仙-人物完整.png) |
+
+| 另一例（背景 121 slots + 人物 187 slots 叠加） |
+| --- |
+| [多图层-布雷斯特-背景加人物.png](screenshots/gameimport/多图层-布雷斯特-背景加人物.png) |

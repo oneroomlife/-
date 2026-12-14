@@ -99,4 +99,47 @@ class Spine4FramingSamplerTest {
         assertEquals(0f, rep.centerX, 0.01f)
         assertEquals(0f, rep.centerY, 0.01f)
     }
+
+    // ── 多图层：取景框必须包住所有层 ──────────────────────────────────────────
+
+    /**
+     * 逸仙 `yixian_2` 三层的实测代表帧（各层画布 + idle 中位帧）：
+     *
+     * ```
+     * 2B 背景  bounds (-350,196) 717×588
+     * 2M 中景  bounds (-416,76)  819×707
+     * 2T 人物  bounds (-200,137) 439×518
+     * ```
+     *
+     * 旧实现只按「面积中位数那一帧」取景（中位数是 2T），背景层左右各被裁掉一截，
+     * 用户看到背景边缘出现一块弧形缺口。
+     */
+    private val yixianLayers = listOf(
+        box(-350f, 196f, 717f, 588f),
+        box(-416f, 76f, 819f, 707f),
+        box(-200f, 137f, 439f, 518f)
+    )
+
+    @Test
+    fun `多图层取景框包住背景层`() {
+        val rep = Spine4FramingSampler.representative(yixianLayers, 819f, 707f)!!
+        // 背景层左边界 -350、右边界 367；取景框必须覆盖它
+        assertTrue("左边 ${rep.left} 应 <= -350", rep.left <= -350f)
+        assertTrue(
+            "右边 ${rep.left + rep.width} 应 >= 367",
+            rep.left + rep.width >= 367f
+        )
+        // 下边界 76（中景最低）
+        assertTrue("下边 ${rep.bottom} 应 <= 76", rep.bottom <= 76f)
+    }
+
+    @Test
+    fun `单图层时行为不变`() {
+        val single = listOf(box(-50f, -50f, 100f, 100f))
+        val rep = Spine4FramingSampler.representative(single, marginRatio = 0f)!!
+        // 并集 == 该帧本身，不应因为新逻辑而偏移
+        assertEquals(0f, rep.centerX, 0.01f)
+        assertEquals(0f, rep.centerY, 0.01f)
+        assertEquals(100f, rep.width, 0.01f)
+    }
 }

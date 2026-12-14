@@ -54,18 +54,32 @@ internal object Spine4FramingSampler {
         val valid = frames.filter { it.isValid }
         if (valid.isEmpty()) return null
 
+        // 【多图层】取景框必须**包住所有图层的代表帧**，否则背景层会被裁掉一块。
+        // 单图层时 `union` 就等于那一帧，行为不变。
+        val unionLeft = valid.minOf { it.left }
+        val unionBottom = valid.minOf { it.bottom }
+        val unionRight = valid.maxOf { it.left + it.width }
+        val unionTop = valid.maxOf { it.bottom + it.height }
+
         // 面积中位数那一帧 = 常态姿态（排序后取中间，偶数取偏小的那个，
         // 避免被个别「伸展帧」抬高）
         val sorted = valid.sortedBy { it.area }
         val median = sorted[(sorted.size - 1) / 2]
 
+        // 基准尺寸取「中位数帧」，但位置与范围要覆盖并集：
+        // 用并集的外框，避免某层（通常是背景）超出中位数帧被裁掉。
+        val baseWidth = maxOf(median.width, unionRight - unionLeft)
+        val baseHeight = maxOf(median.height, unionTop - unionBottom)
+
         // 四周留余量
-        val marginX = median.width * marginRatio
-        val marginY = median.height * marginRatio
-        var left = median.left - marginX
-        var bottom = median.bottom - marginY
-        var width = median.width + marginX * 2f
-        var height = median.height + marginY * 2f
+        val marginX = baseWidth * marginRatio
+        val marginY = baseHeight * marginRatio
+        val cx = (unionLeft + unionRight) / 2f
+        val cy = (unionBottom + unionTop) / 2f
+        var left = cx - baseWidth / 2f - marginX
+        var bottom = cy - baseHeight / 2f - marginY
+        var width = baseWidth + marginX * 2f
+        var height = baseHeight + marginY * 2f
 
         // 上限约束：明显超出画布的，按画布收（画布是作者给的安全区）。
         // 单独按轴夹紧、以代表帧中心为锚点 —— 不要「按比例缩另一轴」，

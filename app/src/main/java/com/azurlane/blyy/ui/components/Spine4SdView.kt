@@ -50,6 +50,27 @@ private const val MAX_ZOOM4 = 4f
 private const val FIT_MARGIN4 = 0.92f
 
 /**
+ * 一个参与渲染的图层（一套骨骼 + 它自己的图集与动画状态）。
+ *
+ * 为什么每层要有独立的 `TextureAtlas` 与 `AnimationState`：
+ * 多骨骼包里的每套骨骼都引用**自己的**页图（`yixian_2B.png` / `yixian_2M.png` /
+ * `yixian_2T.png`），图集不通用；动画时间轴也各自独立（虽然时长常相同）。
+ */
+private class LayerRuntime(
+    val name: String,
+    val atlas: TextureAtlas,
+    val data: SkeletonData,
+    val skeleton: Skeleton,
+    val state: AnimationState,
+    /** 该层的待机动画名（可能与其他层不同） */
+    val idle: String?
+) {
+    fun dispose() {
+        runCatching { atlas.dispose() }
+    }
+}
+
+/**
  * **Spine 4.x 骨骼渲染**（游戏 2026-12 客户端开始下发 4.3.23 的 SD 小人 / 动态皮肤）。
  *
  * 为什么单独一条实现：Spine 运行时不跨大版本兼容 —— 内置的 spine-libgdx 3.8.99 读不了
@@ -180,17 +201,24 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
     @Volatile private var panY: Float = 0f
 
     // GL 线程独占状态
-    private var atlas: TextureAtlas? = null
-    private var skeletonData: SkeletonData? = null
-    private var skeleton: Skeleton? = null
-    private var animationState: AnimationState? = null
-    private var renderer: SkeletonRenderer? = null
+    /**
+     * 参与渲染的图层（按绘制顺序）。
+     *
+     * 动态皮肤常有 `B / M / T` 多套骨骼（背景 / 中景 / 人物），游戏里是叠在一起渲染的。
+     * 旧实现只画 primary 一套，于是 `yixian_2` 选中 `2M` 时只显示中景、人物层 `2T`
+     * 完全不参与 —— 用户看到的就是「只有背景，人物消失」。
+     * 单骨骼资源（`feiteliedadi`、`zhaohe_4`）这里就只有 1 项，行为不变。
+     */
+    private var layers: List<LayerRuntime> = emptyList()
     private var batch: PolygonSpriteBatch? = null
     private var camera: OrthographicCamera? = null
     private var loadedKey: String = ""
     private var idleAnimation: String? = null
     private var actionAnimations: List<String> = emptyList()
     private var dragAnimations: List<String> = emptyList()
+
+    /** 多图层共用一个 SkeletonRenderer（它无状态，只按 skeleton 出顶点） */
+    private var sharedRenderer: SkeletonRenderer? = null
     private var boundsSize = Vector2()
     private var contentCenterX = 0f
     private var contentCenterY = 0f
@@ -354,60 +382,66 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
         if (!surfaceReady) return
         val dirPath = pendingDir
         val assetName = pendingAsset
-        // 【不能先释放再加载】旧实现在这里先 releaseResources()，而重建 TextureAtlas +
-        // 解析 .skel 要几十~上百毫秒；期间 skeleton == null，onDrawFrame 只清屏，
-        // Surface 全透明 —— 切资源时用户就看到「闪一下白/黑」。
-        // 现在先把新资源全部建好，成功后再原子替换并释放旧的；失败则回滚到旧资源。
-        val previousAtlas = atlas
+        // 【不能先释放再加载】重建 TextureAtlas + 解析 .skel 要几十~上百毫秒；
+        // 期间若 layers 为空，onDrawFrame 只清屏，Surface 全透明 —— 切资源时会闪白/黑。
+        // 因此先把新图层全部建好，成功后再原子替换并释放旧的；失败则回滚到旧图层。
+        val previousLayers = layers
         val previousBatch = batch
-        val previousSkeleton = skeleton
-        val previousState = animationState
-        val previousRenderer = renderer
         val previousCamera = camera
+        val newLayers = ArrayList<LayerRuntime>(3)
         try {
-            val atlasFile = resolveAtlasFile(dirPath, assetName)
-            val skelFile = File(dirPath, "$assetName.skel")
-            if (!skelFile.isFile) throw IllegalStateException("骨骼文件缺失：${skelFile.name}")
-            val newAtlas = TextureAtlas(Gdx.files.absolute(atlasFile.absolutePath))
-            // 新 atlas 先只当局部变量；成功前不写字段（见下方原子替换）
-            val data = SkeletonBinary(newAtlas).readSkeletonData(
-                Gdx.files.absolute(skelFile.absolutePath)
-            )
+            // ① 决定要画哪几层。动态皮肤常有 B/M/T 三套骨骼（背景/中景/人物），
+            //    游戏里是叠着渲染的；旧实现只画 primary 一套 → 人物层从不出现。
+            val order = resolveLayerOrder(dirPath, assetName)
+            if (order.isEmpty()) throw IllegalStateException("骨骼文件缺失：$assetName.skel")
 
-            val skeletonInstance = Skeleton(data).apply {
-                setupPose()
-                updateWorldTransform(Physics.update)
+            // ② 逐层加载（各自的图集 + 骨骼 + 动画状态）
+            var primaryData: SkeletonData? = null
+            var primaryIdle: String? = null
+            var actionSource: LayerRuntime? = null
+            for (layerName in order) {
+                val runtime = loadLayer(dirPath, layerName) ?: continue
+                newLayers += runtime
+                if (primaryData == null || layerName.equals(assetName, ignoreCase = true)) {
+                    primaryData = runtime.data
+                    primaryIdle = runtime.idle
+                    actionSource = runtime
+                }
             }
+            if (newLayers.isEmpty()) throw IllegalStateException("没有任何可用骨骼：$assetName")
 
-            val state = AnimationState(AnimationStateData(data).apply { defaultMix = 0.2f })
-            // 动画分类走共享规则（SpineAnimationPolicy）：4.x 第一版用「最长的那条」挑
-            // 待机，在真机数据上选中了 motou（摸头 7.4s）/ move（6s）——这类动画带根位移，
-            // 循环播放会走出画面再瞬移回原位，用户看到的就是「一直闪 / 一直抖」。
-            val names = data.animations.map { it.name }
-            val durations = data.animations.associate { it.name to it.duration }
-            val newIdle = SpineAnimationPolicy.pickIdle(names, durations)
+            val data = primaryData ?: newLayers.first().data
+            val newIdle = primaryIdle ?: newLayers.first().idle
+            // 点击互动只取人物层（有动作的那套）；背景/中景通常没有可交互动作
+            val interactLayer = actionSource ?: newLayers.last()
+            val names = interactLayer.data.animations.map { it.name }
+            val durations = interactLayer.data.animations.associate { it.name to it.duration }
             val newActions = SpineAnimationPolicy.pickActions(names, durations, newIdle)
             val newDrags = SpineAnimationPolicy.pickDrags(names, durations)
-            newIdle?.let { state.setAnimation(0, it, true) }
 
-            // ── 取景基准：画布兜底 + 待机多帧中位数 ──────────────────────────
+            // ③ 取景：叠加所有图层的包围盒（画布兜底 + 待机多帧中位数）
             //
-            // 两个极端都要避开（都是实测数据）：
-            // 1. **只看首帧包围盒**：`char/2B` 的 `stand` 里有一段走位，
-            //    包围盒从 431×375 一路涨到 602×580，模型会跑出取景框；
-            // 2. **只看作者画布**：`zhaohe_4` 的画布 3608×2114 比实际内容大不少，
-            //    按画布铺满会让模型偏小；而它的 idle 首帧包围盒又被远处特效拉到
-            //    6887×2114，同样离谱。
-            //
-            // 因此和 3.8 实现（`SpineSdView.measureContentBox`）保持一致：沿着待机动画
-            // 采样多帧，取**面积中位数**那一帧当「常态姿态」，四周留 6% 余量；
-            // 画布只用于上限约束（防特效离体把取景框撑爆）。逐帧稳定的取景框，
-            // 才不会出现「模型忽大忽小、位置跳」的闪烁观感。
-            val canvasW = data.width
-            val canvasH = data.height
-            val sampleFrames = sampleBoundsAlong(data, skeletonInstance, state, newIdle)
+            // 为什么必须合并各层：人物层 `T` 只是画面的一部分，背景层 `B` 更大；
+            // 只按某一层取景会让其他层被裁掉或缩得很小。
+            val canvasW = newLayers.maxOf { it.data.width }
+            val canvasH = newLayers.maxOf { it.data.height }
+            val frames = ArrayList<Spine4FramingSampler.Box>()
+            for (layer in newLayers) {
+                val layerFrames = sampleBoundsAlong(layer.data, layer.skeleton, layer.state, layer.idle)
+                if (layerFrames.isNotEmpty()) {
+                    frames += layerFrames
+                } else {
+                    // 该层没有动画：用它的画布当一帧
+                    frames += Spine4FramingSampler.Box(
+                        left = layer.data.x,
+                        bottom = layer.data.y,
+                        width = layer.data.width,
+                        height = layer.data.height
+                    )
+                }
+            }
             val representative = Spine4FramingSampler.representative(
-                frames = sampleFrames,
+                frames = frames,
                 canvasWidth = canvasW,
                 canvasHeight = canvasH
             )
@@ -416,30 +450,20 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
                 contentCenterX = representative.centerX
                 contentCenterY = representative.centerY
             } else {
-                // 没有任何有效采样（骨骼里没有动画）：退回画布，再退回 1×1
                 val framing = Spine4FramingRule.choose(canvasW, canvasH, 0f, 0f)
                 boundsSize.set(framing.width, framing.height)
                 contentCenterX = data.x + framing.width / 2f
                 contentCenterY = data.y + framing.height / 2f
             }
 
-            val newRenderer = SkeletonRenderer().apply {
-                // 导入管线按「直通（非预乘）alpha + 边缘颜色扩散」落盘，
-                // 混合必须用 (SRC_ALPHA, ONE_MINUS_SRC_ALPHA)，否则半透明部件会发灰
-                setPremultipliedAlpha(false)
-            }
             val newBatch = PolygonSpriteBatch()
             val newCamera = OrthographicCamera()
 
-            // ── 原子替换：新资源全部就绪，才开始换字段并释放旧资源 ────────────
-            atlas = newAtlas
-            skeletonData = data
-            skeleton = skeletonInstance
-            animationState = state
+            // ④ 原子替换：新图层全部就绪后才换字段 + 释放旧图集
+            layers = newLayers
             idleAnimation = newIdle
             actionAnimations = newActions
             dragAnimations = newDrags
-            renderer = newRenderer
             batch = newBatch
             camera = newCamera
             zoom = 1f
@@ -447,29 +471,25 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
             panY = 0f
             lastFrameNs = 0L
             loadedKey = key
-            // 旧资源到这里才释放（顺序反了会在加载期间露出空帧 → 闪）
             if (previousBatch != null && previousBatch !== newBatch) {
                 runCatching { previousBatch.dispose() }
             }
-            if (previousAtlas != null && previousAtlas !== newAtlas) {
-                runCatching { previousAtlas.dispose() }
-            }
+            previousLayers.forEach { it.dispose() }
             Log.i(
                 TAG4,
                 "Spine 4.x 加载成功：$assetName version=${data.version} " +
+                    "layers=${newLayers.map { it.name }} " +
                     "anims=${data.animations.size} canvas=${canvasW.toInt()}x${canvasH.toInt()} " +
                     "idle=$newIdle actions=${newActions.size} drags=$newDrags"
             )
             val aspect = if (boundsSize.y > 0f) boundsSize.x / boundsSize.y else 0f
             if (aspect > 0f) post { onContentAspect?.invoke(aspect) }
         } catch (t: Throwable) {
-            // 回滚到上一个可用资源：绝不留下「skeleton 为 null」的空白帧
-            if (previousSkeleton != null) {
-                atlas = previousAtlas
+            // 回滚：新图层建到一半失败时，把已建的部分释放掉，绝不留下空白
+            newLayers.forEach { it.dispose() }
+            if (previousLayers.isNotEmpty()) {
+                layers = previousLayers
                 batch = previousBatch
-                skeleton = previousSkeleton
-                animationState = previousState
-                renderer = previousRenderer
                 camera = previousCamera
                 Log.e(TAG4, "Spine 4.x 加载失败：$assetName，已回滚到上一个资源", t)
             } else {
@@ -479,6 +499,71 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
             val message = t.message ?: t.javaClass.simpleName
             post { onError?.invoke(message) }
         }
+    }
+
+    /**
+     * 决定要渲染哪几套骨骼。
+     *
+     * 目录里所有 `*.skel` 都参与判断：若存在 `B / M / T` 中至少两种层标，
+     * 就按 `B → M → T` 叠放（见 [SpineLayerPolicy]）；否则只渲染传入的主骨骼
+     * —— 单骨骼资源（`feiteliedadi`、`zhaohe_4`、`2B_2`）行为完全不变。
+     */
+    private fun resolveLayerOrder(dirPath: String, assetName: String): List<String> {
+        val skeletons = File(dirPath).listFiles { f ->
+            f.isFile && f.name.endsWith(".skel", ignoreCase = true)
+        }?.map { it.nameWithoutExtension }?.sorted().orEmpty()
+        if (skeletons.isEmpty()) return emptyList()
+        // 只把「有同名 atlas 的骨骼」交给分层策略，避免把残缺文件算进图层
+        val usable = skeletons.filter { name -> resolveAtlasFileOrNull(dirPath, name) != null }
+        val stamped = usable.map { name ->
+            // 画布尺寸这里用不到，只为满足数据结构；占用极小
+            SpineLayerPolicy.Skeleton(name, 0f, 0f)
+        }
+        val order = SpineLayerPolicy.drawOrder(stamped, primary = assetName)
+        // primary 必须真的存在于目录里，否则退回第一个可用骨骼
+        if (order.none { it.equals(assetName, ignoreCase = true) } &&
+            order.size == 1 && usable.none { it.equals(order.first(), ignoreCase = true) }
+        ) {
+            return listOfNotNull(usable.firstOrNull())
+        }
+        return order
+    }
+
+    /** 加载单个图层；失败返回 null（由调用方决定是否整体失败） */
+    private fun loadLayer(dirPath: String, layerName: String): LayerRuntime? {
+        val atlasFile = resolveAtlasFileOrNull(dirPath, layerName) ?: return null
+        val skelFile = File(dirPath, "$layerName.skel")
+        if (!skelFile.isFile) return null
+        val atlas = TextureAtlas(Gdx.files.absolute(atlasFile.absolutePath))
+        try {
+            val data = SkeletonBinary(atlas).readSkeletonData(
+                Gdx.files.absolute(skelFile.absolutePath)
+            )
+            val skeleton = Skeleton(data).apply {
+                setupPose()
+                updateWorldTransform(Physics.update)
+            }
+            val state = AnimationState(AnimationStateData(data).apply { defaultMix = 0.2f })
+            val idle = SpineAnimationPolicy.pickIdle(
+                data.animations.map { it.name },
+                data.animations.associate { it.name to it.duration }
+            )
+            idle?.let { state.setAnimation(0, it, true) }
+            return LayerRuntime(layerName, atlas, data, skeleton, state, idle)
+        } catch (t: Throwable) {
+            runCatching { atlas.dispose() }
+            Log.w(TAG4, "图层 $layerName 加载失败（跳过）：${t.message}")
+            return null
+        }
+    }
+
+    /** atlas 定位：优先同名，退回目录名同名；都没有返回 null */
+    private fun resolveAtlasFileOrNull(dirPath: String, assetName: String): File? {
+        val primary = File(dirPath, "$assetName.atlas")
+        if (primary.isFile) return primary
+        val fallback = File(dirPath, "${File(dirPath).name}.atlas")
+        if (fallback.isFile) return fallback
+        return null
     }
 
     /**
@@ -549,12 +634,17 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
     }
 
     private fun playRandomAction() {
-        val state = animationState ?: return
-        val idle = idleAnimation ?: return
         val pick = actionAnimations.randomOrNull() ?: return
-        // 播完回到 idle；clearTrack 先清掉可能残留的上一条，避免两条动画叠加
-        state.setAnimation(0, pick, false)
-        state.addAnimation(0, idle, true, 0f)
+        // 只让「有这几条动作的那一层」播（通常是人物的 T 层）。
+        // 背景/中景层没有同名动画，硬播会抛异常或停在错误姿态。
+        for (layer in layers) {
+            val hasPick = layer.data.animations.any { it.name == pick }
+            if (!hasPick) continue
+            val idle = layer.idle ?: continue
+            // 播完回到 idle
+            layer.state.setAnimation(0, pick, false)
+            layer.state.addAnimation(0, idle, true, 0f)
+        }
     }
 
     fun resetTransform() {
@@ -572,13 +662,10 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
 
     private fun releaseResources() {
         runCatching { batch?.dispose() }
-        runCatching { atlas?.dispose() }
+        layers.forEach { it.dispose() }
+        layers = emptyList()
+        sharedRenderer = null
         batch = null
-        atlas = null
-        renderer = null
-        animationState = null
-        skeleton = null
-        skeletonData = null
         camera = null
         loadedKey = ""
     }
@@ -657,9 +744,8 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
         GLES20.glClearColor(0f, 0f, 0f, 0f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
-        val skeletonInstance = skeleton ?: return
-        val state = animationState ?: return
-        val rendererInstance = renderer ?: return
+        val activeLayers = layers
+        if (activeLayers.isEmpty()) return
         val batchInstance = batch ?: return
         val cameraInstance = camera ?: return
 
@@ -672,28 +758,43 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
         val delta = if (lastFrameNs == 0L) 0f else ((now - lastFrameNs) / 1e9f).coerceIn(0f, 0.1f)
         lastFrameNs = now
 
-        state.update(delta)
-        state.apply(skeletonInstance)
-        skeletonInstance.updateWorldTransform(Physics.update)
-
         // 取景：内容包围盒等比铺满视口，再叠加用户缩放/平移
         val fit = min(
             viewWidth / boundsSize.x.coerceAtLeast(1f),
             viewHeight / boundsSize.y.coerceAtLeast(1f)
         ) * FIT_MARGIN4 * scaleMultiplier * zoom
-        skeletonInstance.setScale(fit, fit)
-        skeletonInstance.setPosition(
-            viewWidth / 2f + panX - contentCenterX * fit,
-            viewHeight / 2f + panY - contentCenterY * fit
-        )
-        skeletonInstance.color.a = alpha
 
         cameraInstance.setToOrtho(false, viewWidth.toFloat(), viewHeight.toFloat())
         cameraInstance.update()
         batchInstance.projectionMatrix = cameraInstance.combined
         batchInstance.begin()
-        rendererInstance.draw(batchInstance, skeletonInstance)
+        // 按 B → M → T 的顺序逐层绘制：各层世界坐标同源（实测中心都在 x≈0~27），
+        // 直接叠着画就是游戏里的画面。skeleton / projectionMatrix 两条渲染路径分别设置，
+        // 同一 batch 可以连续 draw 多个 skeleton。
+        for (layer in activeLayers) {
+            layer.state.update(delta)
+            layer.state.apply(layer.skeleton)
+            layer.skeleton.updateWorldTransform(Physics.update)
+            layer.skeleton.setScale(fit, fit)
+            // 每层各自的绘图原点（画布坐标系不同），再统一减去取景中心
+            layer.skeleton.setPosition(
+                viewWidth / 2f + panX - contentCenterX * fit,
+                viewHeight / 2f + panY - contentCenterY * fit
+            )
+            layer.skeleton.color.a = alpha
+            rendererInstance(batchInstance, layer)
+        }
         batchInstance.end()
+    }
+
+    /** 用一个共享的 SkeletonRenderer 逐层 draw（预乘约定与导入管线一致） */
+    private fun rendererInstance(batch: PolygonSpriteBatch, layer: LayerRuntime) {
+        val r = sharedRenderer ?: SkeletonRenderer().apply {
+            // 导入管线按「直通（非预乘）alpha + 边缘颜色扩散」落盘，
+            // 混合必须用 (SRC_ALPHA, ONE_MINUS_SRC_ALPHA)，否则半透明部件会发灰
+            setPremultipliedAlpha(false)
+        }.also { sharedRenderer = it }
+        r.draw(batch, layer.skeleton)
     }
 }
 
