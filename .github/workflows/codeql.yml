@@ -1,0 +1,126 @@
+name: CodeQL
+
+# 为什么需要这份显式配置（而不是继续用 GitHub 的 "default setup"）
+# ---------------------------------------------------------------------------
+# 2026-12-13 的 CodeQL 在 java-kotlin 上失败了 48 分钟，日志：
+#
+#   Autobuild
+#   [autobuild] BUILD FAILED in 47m 16s
+#   [ERROR] Spawned process exited abnormally (code 1; tried to run:
+#     [./gradlew, --no-daemon, --init-script, .../codeql/java/tools/setup-proxy.gradle, ...])
+#   Error: We were unable to automatically build your code.
+#
+# 根因：default setup 用 **autobuild** 猜构建方式。它识别到 Gradle 项目就直接跑
+# `./gradlew assembleDebug`，但这条路在 CodeQL runner 上走不通：
+#   * 没有 android-actions/setup-android，`ANDROID_HOME` 不存在；
+#   * 没有 `local.properties`；
+#   * CodeQL 注入的 init-script 与 AGP 9 的配置阶段冲突。
+# 它在 47 分钟里反复重试后放弃，把整个 workflow 判成 failure。
+#
+# 这不是代码问题：同一个提交在 "Android CI" 里 assembleDebug + assembleRelease +
+# test + lint 全过（那条 workflow 是绿的）。
+#
+# 修法：对 java-kotlin 显式声明 `build-mode: none` —— CodeQL 直接抽取源码，
+# 不跑 Gradle。代价是依赖精确类型/调用图的少数查询精度下降，换来的是不再依赖
+# Android SDK 与编译产物、几分钟内跑完。
+#
+# 两个 job 而不是一个矩阵，是因为 `build-mode` 只对部分语言有意义：
+#   * 编译型（java-kotlin / c-cpp）需要显式传 build-mode；
+#   * 分析型（actions / python）不接受这个输入，传了会在 init 阶段报错，
+#     因此单独成 job、完全不传 build-mode。
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  schedule:
+    # 每周一 04:23 UTC，与原先 default setup 的节奏一致（避开整点排队）
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+# 最小权限：默认只读，仅在 analysis job 内部提权到 security-events: write
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── 编译型语言：显式声明 build-mode ──────────────────────────────────────────
+  analyze-compiled:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    permissions:
+      security-events: write   # 上传 SARIF
+      packages: read           # 拉取 CodeQL 查询包
+      actions: read
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 本文件存在的理由：Kotlin/Java 走 none，不碰 Gradle
+          - language: java-kotlin
+            build-mode: none
+          # c-cpp 不支持 none，必须构建；仓库 C++ 仅约 1KB，autobuild 是空操作
+          # （历史上 11 秒内通过）
+          - language: c-cpp
+            build-mode: autobuild
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      # 仅 c-cpp 需要；java-kotlin 走 none，绝不能在这里跑 gradlew
+      - name: Autobuild
+        if: matrix.build-mode == 'autobuild'
+        uses: github/codeql-action/autobuild@v4
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  # ── 分析型语言：不传 build-mode ──────────────────────────────────────────────
+  analyze-interpreted:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+          - language: python
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
