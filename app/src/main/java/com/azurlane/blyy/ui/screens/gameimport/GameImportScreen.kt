@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,7 +126,10 @@ fun GameImportScreen(
     val viewModel: GameImportViewModel = hiltViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    var searchQuery by remember { mutableStateOf("") }
+    // 搜索词必须 rememberSaveable：点「查看」进查看器再返回时，NavHost 会重建本页，
+    // `remember` 的状态随组合销毁 —— 用户回到列表发现搜索栏空了、列表回到全量，
+    // 要从几千条里重新找一遍。（其余对话框状态不需要保存：返回时不该自动弹窗。）
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var detailAsset by remember { mutableStateOf<GameAssetInfo?>(null) }
     var deleteTarget by remember { mutableStateOf<GameAssetInfo?>(null) }
     var renameTarget by remember { mutableStateOf<GameAssetInfo?>(null) }
@@ -137,7 +141,8 @@ fun GameImportScreen(
 
     // 上千条条目时，每敲一个字都要把全部条目（含舰名反查）过一遍过滤器。
     // 这里只给「结果列表」加 120ms 防抖：输入框本身仍是本地 state，回显零延迟。
-    var debouncedQuery by remember { mutableStateOf("") }
+    // 防抖值也要随搜索词一起恢复，否则返回瞬间列表会先闪一次全量再收敛
+    var debouncedQuery by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(searchQuery, state.entriesRevision) {
         if (searchQuery.isBlank() || state.entries.size < SearchDebounceThreshold) {
             debouncedQuery = searchQuery
@@ -361,4 +366,3 @@ private const val SearchDebounceThreshold = 500
 
 /** 搜索防抖窗口：略大于一帧，足以吃掉连续击键 */
 private const val SearchDebounceMillis = 120L
-

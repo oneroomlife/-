@@ -880,7 +880,7 @@ ffmpeg -i v.mp4 -vf fps=60 frames/f%04d.png     # 逐帧
 `Spine4FramingSamplerTest`（`stand` 的 10 帧真实包围盒，验证走位帧不会主导取景）、
 `Spine4FramingRuleTest`。
 
-## 16. 动态皮肤「只显示背景、人物消失」——多套骨骼叠加渲染（2026-12-14）
+## 16. 动态皮肤「只显示背景、人物消失」+ 返回后搜索被清空（2026-12-14）
 
 ### 16.1 人物消失：动态皮肤其实是**多套骨骼叠加**
 
@@ -935,3 +935,20 @@ Spine 4.x 加载成功：yixian_2M layers=[yixian_2B, yixian_2M, yixian_2T]
 | 另一例（背景 121 slots + 人物 187 slots 叠加） |
 | --- |
 | [多图层-布雷斯特-背景加人物.png](screenshots/gameimport/多图层-布雷斯特-背景加人物.png) |
+
+### 16.2 返回后搜索被清空
+
+**现象**：在游戏资源导入页搜索资源 → 点「查看」进查看器 → 返回，搜索栏空了、
+列表回到全量。
+
+**根因**：`GameImportScreen` 里 `var searchQuery by remember { mutableStateOf("") }`。
+NavHost 从查看器 pop 回来会**重建**本页组合，`remember` 的状态随组合销毁；
+只有 `rememberSaveable` 才会经由 `SavedStateHandle` 恢复。
+
+**修复**：`searchQuery` / `debouncedQuery` 改用 `rememberSaveable`。
+后者也要一起恢复，否则返回瞬间列表会先闪一次全量再收敛。
+（对话框状态仍用 `remember`：返回时不该自动弹出。）
+
+真机验证：搜 `zhaohe` → 点「查看」→ 返回，搜索框仍是 `zhaohe`、结果列表仍是筛后的一条。
+
+[搜索保留-返回后仍筛选.png](screenshots/gameimport/搜索保留-返回后仍筛选.png)
