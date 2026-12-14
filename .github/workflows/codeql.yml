@@ -28,6 +28,14 @@ name: CodeQL
 #   * 编译型（java-kotlin / c-cpp）需要显式传 build-mode；
 #   * 分析型（actions / python）不接受这个输入，传了会在 init 阶段报错，
 #     因此单独成 job、完全不传 build-mode。
+#
+# c-cpp 同样用 none，原因与 Kotlin 不同但结论一样：
+# 本仓库唯一的 C++ 文件是 tools/astc_fixture/astc_main.cpp（离线生成 ASTC 测试
+# 夹具的参考解码器，不进 APK）。而 autobuild 在 Linux runner 上会调用 qmake 扫描
+# `*.pro` 文件，把 **app/proguard-rules.pro** 误当成 Qt 项目文件，于是报
+#   app/proguard-rules.pro:84: Extra characters after test expression.
+#   Error processing project file: .../app/proguard-rules.pro
+# 整个 c-cpp job 直接失败。改用 none 后不再猜测构建系统，只抽取源码。
 
 on:
   push:
@@ -67,10 +75,10 @@ jobs:
           # 本文件存在的理由：Kotlin/Java 走 none，不碰 Gradle
           - language: java-kotlin
             build-mode: none
-          # c-cpp 不支持 none，必须构建；仓库 C++ 仅约 1KB，autobuild 是空操作
-          # （历史上 11 秒内通过）
+          # 同样走 none：autobuild 会把 app/proguard-rules.pro 误认成 qmake
+          # 项目文件而失败（仓库唯一的 C++ 是 tools/astc_fixture 的离线对拍工具）
           - language: c-cpp
-            build-mode: autobuild
+            build-mode: none
 
     steps:
       - name: Checkout
@@ -82,10 +90,8 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
-      # 仅 c-cpp 需要；java-kotlin 走 none，绝不能在这里跑 gradlew
-      - name: Autobuild
-        if: matrix.build-mode == 'autobuild'
-        uses: github/codeql-action/autobuild@v4
+      # 两种语言都走 build-mode: none，因此**不存在** Autobuild 步骤。
+      # 这既避开 Kotlin 的 Gradle 构建，也避开 c-cpp 被 qmake 误识别 .pro 文件。
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
