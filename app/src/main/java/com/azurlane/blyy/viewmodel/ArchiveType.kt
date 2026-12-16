@@ -60,6 +60,9 @@ enum class ArchiveType(
         /** 顶栏切换器的顺序（与 UI 版式一致） */
         val switcherOrder: List<ArchiveType> = listOf(DOCK, STUDENT, AZUR)
 
+        /** 顶栏默认保留全部切换按钮 */
+        val defaultSwitcherTabs: Set<ArchiveType> = switcherOrder.toSet()
+
         /** 预加载轮转顺序：当前档案加载完成后，预热下一个档案 */
         fun nextForPreload(current: ArchiveType): ArchiveType =
             switcherOrder[(switcherOrder.indexOf(current) + 1) % switcherOrder.size]
@@ -67,5 +70,27 @@ enum class ArchiveType(
         /** 从字符串安全解析（数据库/路由参数用的都是 name） */
         fun fromNameOrNull(name: String?): ArchiveType? =
             entries.firstOrNull { it.name == name }
+
+        /**
+         * 归一化用户保留的切换按钮：只保留已知档案类型、去重，并固定为顶栏顺序。
+         * 这样 DataStore、备份恢复等来源即使带有脏值，也不会把未知按钮带进顶栏。
+         */
+        fun normalizeSwitcherTabs(tabs: Collection<ArchiveType>): Set<ArchiveType> =
+            switcherOrder.filterTo(LinkedHashSet()) { it in tabs }
+
+        /**
+         * 解析 DataStore 中保存的按钮集合，并兼容旧版整组开关。
+         *
+         * - 新键存在（包括显式空集合）：以新键为准，未知枚举名忽略；
+         * - 新键不存在：旧开关为 false → 全部隐藏，否则（true 或从未设置）→ 默认全部显示。
+         */
+        fun resolveSwitcherTabs(
+            storedNames: Set<String>?,
+            legacySwitcherEnabled: Boolean?
+        ): Set<ArchiveType> = when {
+            storedNames != null -> switcherOrder.filterTo(LinkedHashSet()) { it.name in storedNames }
+            legacySwitcherEnabled == false -> emptySet()
+            else -> defaultSwitcherTabs
+        }
     }
 }

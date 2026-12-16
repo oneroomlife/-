@@ -26,6 +26,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -41,6 +44,7 @@ import com.azurlane.blyy.ui.components.BlyyTopBar
 import com.azurlane.blyy.ui.theme.AppSpacing
 import com.azurlane.blyy.ui.theme.UiStyle
 import com.azurlane.blyy.ui.theme.isCommandCenter
+import com.azurlane.blyy.viewmodel.ArchiveType
 import com.azurlane.blyy.viewmodel.SettingsViewModel
 
 @Composable
@@ -56,9 +60,10 @@ fun SettingsScreen(
     val forceDark by viewModel.forceDarkTheme.collectAsStateWithLifecycle()
     val dynamicColor by viewModel.dynamicColorEnabled.collectAsStateWithLifecycle()
     val hideStatusBar by viewModel.hideStatusBar.collectAsStateWithLifecycle()
-    val showArchiveSwitcher by viewModel.showArchiveSwitcher.collectAsStateWithLifecycle()
-    // null=设置尚未加载完成，开关行按默认开启回显
-    val archiveSwitcherChecked = showArchiveSwitcher ?: true
+    val visibleArchiveTabs by viewModel.visibleArchiveTabs.collectAsStateWithLifecycle()
+    // null=设置尚未加载完成，行摘要与弹窗先按默认全集回显，避免闪一下“全部隐藏”
+    val retainedArchiveTabs = visibleArchiveTabs ?: ArchiveType.defaultSwitcherTabs
+    var showArchiveTabsDialog by rememberSaveable { mutableStateOf(false) }
     val autoCheckUpdate by viewModel.autoCheckUpdateEnabled.collectAsStateWithLifecycle()
 
     // ── 诊断与反馈 ──
@@ -156,16 +161,12 @@ fun SettingsScreen(
                         checked = hideStatusBar,
                         onCheckedChange = viewModel::setHideStatusBar
                     )
-                    BlyySettingsRow(
-                        icon = Icons.Rounded.SwapHoriz,
+                    BlyyListItem(
+                        leadingIcon = Icons.Rounded.SwapHoriz,
                         title = "档案切换按钮",
-                        description = if (archiveSwitcherChecked) {
-                            "在船坞顶栏显示舰娘/学生/星原切换按钮"
-                        } else {
-                            "已隐藏，船坞顶栏自动回收按钮空间"
-                        },
-                        checked = archiveSwitcherChecked,
-                        onCheckedChange = viewModel::setShowArchiveSwitcher
+                        subtitle = archiveSwitcherSummary(retainedArchiveTabs),
+                        onClick = { showArchiveTabsDialog = true },
+                        asCard = true
                     )
                 }
             }
@@ -306,5 +307,14 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(AppSpacing.Xl))
         }
+    }
+
+    if (showArchiveTabsDialog) {
+        ArchiveSwitcherSettingsDialog(
+            visibleTabs = retainedArchiveTabs,
+            onToggle = viewModel::setArchiveTabVisible,
+            onShowAll = viewModel::showAllArchiveTabs,
+            onDismiss = { showArchiveTabsDialog = false }
+        )
     }
 }

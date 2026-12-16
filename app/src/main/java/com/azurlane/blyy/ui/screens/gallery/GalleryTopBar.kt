@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.azurlane.blyy.ui.theme.*
+import com.azurlane.blyy.viewmodel.ArchiveType
 import com.azurlane.blyy.viewmodel.GalleryIntent
 import com.azurlane.blyy.viewmodel.GalleryViewState
 import com.azurlane.blyy.ui.components.rememberBlyyHaptics
@@ -92,10 +93,10 @@ internal fun AdaptiveGalleryTopBar(
     archiveType: com.azurlane.blyy.viewmodel.ArchiveType = com.azurlane.blyy.viewmodel.ArchiveType.DOCK,
     onSwitchArchive: (com.azurlane.blyy.viewmodel.ArchiveType) -> Unit = {},
     /**
-     * 档案切换按钮开关：false 隐藏右上角「舰娘/学生」切换器；null=设置未加载完成，
-     * 切换器不参与首组合（不播动画），避免冷启动重播收拢动画
+     * 顶栏保留的档案切换按钮：只展示集合内的项，空集合隐藏整个切换器；
+     * null=设置未加载完成，切换器不参与首组合（不播动画），避免冷启动重播收拢动画
      */
-    showArchiveSwitcher: Boolean? = true,
+    visibleArchiveTabs: Set<ArchiveType>? = ArchiveType.defaultSwitcherTabs,
     isRefreshing: Boolean = false,
     isCacheHit: Boolean = false,
     cacheTimestamp: Long = 0L,
@@ -151,7 +152,7 @@ internal fun AdaptiveGalleryTopBar(
                     onSubmitSearch = onSubmitSearch,
                     archiveType = archiveType,
                     onSwitchArchive = onSwitchArchive,
-                    showArchiveSwitcher = showArchiveSwitcher,
+                    visibleArchiveTabs = visibleArchiveTabs,
                     entityLabel = entityLabel,
                     isSearchExpanded = isSearchExpanded,
                     onSearchToggle = onSearchToggle
@@ -175,7 +176,7 @@ internal fun AdaptiveGalleryTopBar(
                     onSubmitSearch = onSubmitSearch,
                     archiveType = archiveType,
                     onSwitchArchive = onSwitchArchive,
-                    showArchiveSwitcher = showArchiveSwitcher,
+                    visibleArchiveTabs = visibleArchiveTabs,
                     entityLabel = entityLabel,
                     isSearchExpanded = isSearchExpanded,
                     onSearchToggle = onSearchToggle
@@ -241,7 +242,7 @@ private fun MergedCcGalleryHeader(
     onSubmitSearch: (String) -> Unit,
     archiveType: com.azurlane.blyy.viewmodel.ArchiveType,
     onSwitchArchive: (com.azurlane.blyy.viewmodel.ArchiveType) -> Unit,
-    showArchiveSwitcher: Boolean? = true,
+    visibleArchiveTabs: Set<ArchiveType>? = ArchiveType.defaultSwitcherTabs,
     entityLabel: String = "舰娘",
     isSearchExpanded: Boolean = false,
     onSearchToggle: () -> Unit = {}
@@ -344,7 +345,7 @@ private fun MergedCcGalleryHeader(
 
                 // 档案切换器 — 两风格共用的收放槽位（可见性规则见组件文档）
                 ArchiveSwitcherSlot(
-                    showArchiveSwitcher = showArchiveSwitcher,
+                    visibleArchiveTabs = visibleArchiveTabs,
                     isSearchExpanded = isSearchExpanded,
                     archiveType = archiveType,
                     onSwitchArchive = onSwitchArchive
@@ -750,7 +751,7 @@ private fun ClassicGallerySearchBar(
     onSubmitSearch: (String) -> Unit,
     archiveType: com.azurlane.blyy.viewmodel.ArchiveType = com.azurlane.blyy.viewmodel.ArchiveType.DOCK,
     onSwitchArchive: (com.azurlane.blyy.viewmodel.ArchiveType) -> Unit = {},
-    showArchiveSwitcher: Boolean? = true,
+    visibleArchiveTabs: Set<ArchiveType>? = ArchiveType.defaultSwitcherTabs,
     entityLabel: String = "舰娘",
     isSearchExpanded: Boolean = false,
     onSearchToggle: () -> Unit = {}
@@ -847,7 +848,7 @@ private fun ClassicGallerySearchBar(
 
             // 档案切换器 — 两风格共用的收放槽位（可见性规则见组件文档）
             ArchiveSwitcherSlot(
-                showArchiveSwitcher = showArchiveSwitcher,
+                visibleArchiveTabs = visibleArchiveTabs,
                 isSearchExpanded = isSearchExpanded,
                 archiveType = archiveType,
                 onSwitchArchive = onSwitchArchive
@@ -916,20 +917,20 @@ internal fun rememberSearchHistory(
  *
  * 可见性规则（过渡与左侧区域共用 HeaderRevealEnter/Exit，动画曲线与时长完全一致）：
  * - 搜索展开时向右水平收起让位于搜索，收起时弹回
- * - 设置关闭档案切换按钮（false）时同样收起，搜索按钮自动靠右补位
+ * - 用户未保留任何档案按钮（空集合）时同样收起，搜索按钮自动靠右补位
  * - null=设置未加载完成：不参与首组合，AnimatedVisibility 初组即最终值，
- *   避免冷启动幽灵默认值 true→false 重播收拢动画
+ *   避免冷启动先按默认全集展开、再按持久化子集重播收拢动画
  */
 @Composable
 private fun ArchiveSwitcherSlot(
-    showArchiveSwitcher: Boolean?,
+    visibleArchiveTabs: Set<ArchiveType>?,
     isSearchExpanded: Boolean,
     archiveType: com.azurlane.blyy.viewmodel.ArchiveType,
     onSwitchArchive: (com.azurlane.blyy.viewmodel.ArchiveType) -> Unit
 ) {
-    if (showArchiveSwitcher != null) {
+    if (visibleArchiveTabs != null) {
         AnimatedVisibility(
-            visible = !isSearchExpanded && showArchiveSwitcher == true,
+            visible = !isSearchExpanded && visibleArchiveTabs.isNotEmpty(),
             enter = HeaderRevealEnter,
             exit = HeaderRevealExit
         ) {
@@ -937,6 +938,7 @@ private fun ArchiveSwitcherSlot(
                 Spacer(modifier = Modifier.width(AppSpacing.Md))
                 CompactArchiveSwitcher(
                     archiveType = archiveType,
+                    visibleArchiveTabs = visibleArchiveTabs,
                     onSwitchArchive = onSwitchArchive
                 )
             }
@@ -956,6 +958,7 @@ private fun ArchiveSwitcherSlot(
 @Composable
 private fun CompactArchiveSwitcher(
     archiveType: com.azurlane.blyy.viewmodel.ArchiveType,
+    visibleArchiveTabs: Set<ArchiveType>,
     onSwitchArchive: (com.azurlane.blyy.viewmodel.ArchiveType) -> Unit
 ) {
     val isDark = LocalIsDark.current
@@ -963,8 +966,9 @@ private fun CompactArchiveSwitcher(
     val isCommandCenter = LocalUiStyle.current.isCommandCenter()
     val accentColor = MaterialTheme.colorScheme.primary
 
-    // 切换项集中由 ArchiveType.switcherOrder 定义：新增档案只改枚举，不改 UI
-    val tabs = com.azurlane.blyy.viewmodel.ArchiveType.switcherOrder
+    // 切换项顺序集中在 ArchiveType.switcherOrder；这里只保留用户勾选的按钮
+    val tabs = ArchiveType.switcherOrder
+        .filter { it in visibleArchiveTabs }
         .map { it to it.switcherLabel }
 
     // 根据 UI 风格切换容器配色：

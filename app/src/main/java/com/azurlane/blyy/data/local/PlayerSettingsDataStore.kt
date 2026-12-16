@@ -16,6 +16,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.azurlane.blyy.data.backup.PrefBackup
 import com.azurlane.blyy.data.model.VoiceLanguage
 import com.azurlane.blyy.ui.theme.UiStyle
+import com.azurlane.blyy.viewmodel.ArchiveType
 import com.azurlane.blyy.viewmodel.PlayMode
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -109,7 +110,9 @@ class PlayerSettingsDataStore @Inject constructor(
         private val DYNAMIC_COLOR_KEY = booleanPreferencesKey("dynamic_color_enabled")
         private val HIDE_STATUS_BAR_KEY = booleanPreferencesKey("hide_status_bar")
 
-        // 图鉴顶栏「舰娘/学生/星原」档案切换按钮开关（关闭后隐藏切换器，顶栏自动回收空间）
+        // 图鉴顶栏可保留的「舰娘/学生/星原」档案切换按钮（枚举名集合，空集合=全部隐藏）
+        private val VISIBLE_ARCHIVE_TABS_KEY = stringSetPreferencesKey("visible_archive_tabs")
+        // 旧版整组开关：仅用于升级后首次读取的兼容迁移，新设置会同步回写
         private val SHOW_ARCHIVE_SWITCHER_KEY = booleanPreferencesKey("show_archive_switcher")
 
         // 游戏资源导入页排序方案（"name_asc" / "time_desc"，空 = 默认名称正序）
@@ -404,8 +407,29 @@ class PlayerSettingsDataStore @Inject constructor(
     /** 沉浸式：隐藏状态栏，默认开启。用户可从屏幕顶部下滑临时呼出（sticky immersive） */
     val hideStatusBar: Flow<Boolean> = safeData.map { it[HIDE_STATUS_BAR_KEY] ?: true }
 
-    /** 图鉴顶栏「舰娘/学生/星原」档案切换按钮，默认开启；关闭后隐藏切换器并自动回收顶栏空间 */
-    val showArchiveSwitcher: Flow<Boolean> = safeData.map { it[SHOW_ARCHIVE_SWITCHER_KEY] ?: true }
+    /**
+     * 图鉴顶栏允许显示的档案切换按钮，默认保留全部。
+     *
+     * 旧版只有整组开关 `show_archive_switcher`：升级时若新键尚未写入，
+     * 旧开关关闭 → 空集合，否则 → 全部按钮；一旦用户重新选择，就以新键为准。
+     */
+    val visibleArchiveTabs: Flow<Set<ArchiveType>> = safeData.map { readVisibleArchiveTabs(it) }
+
+    private fun readVisibleArchiveTabs(prefs: Preferences): Set<ArchiveType> =
+        ArchiveType.resolveSwitcherTabs(
+            storedNames = prefs[VISIBLE_ARCHIVE_TABS_KEY],
+            legacySwitcherEnabled = prefs[SHOW_ARCHIVE_SWITCHER_KEY]
+        )
+
+    private fun writeVisibleArchiveTabs(
+        prefs: MutablePreferences,
+        tabs: Collection<ArchiveType>
+    ) {
+        val normalized = ArchiveType.normalizeSwitcherTabs(tabs)
+        prefs[VISIBLE_ARCHIVE_TABS_KEY] = normalized.mapTo(LinkedHashSet()) { it.name }
+        // 同步旧开关语义，旧版客户端/旧备份恢复逻辑仍能识别“是否全部隐藏”
+        prefs[SHOW_ARCHIVE_SWITCHER_KEY] = normalized.isNotEmpty()
+    }
 
     /**
      * 游戏资源导入页的排序方案（编码 `name_asc` / `time_desc`，空 = 从未设置）。
@@ -616,9 +640,21 @@ class PlayerSettingsDataStore @Inject constructor(
         }
     }
 
-    suspend fun setShowArchiveSwitcher(enabled: Boolean) {
+    /** 整体设置要保留的档案切换按钮（传入项目自动归一化、去重） */
+    suspend fun setVisibleArchiveTabs(tabs: Collection<ArchiveType>) {
+        context.dataStore.edit { prefs -> writeVisibleArchiveTabs(prefs, tabs) }
+    }
+
+    /**
+     * 单独开关某个档案按钮。
+     *
+     * 在 DataStore edit 内读取当前集合并写回，连续快速勾选多个按钮时不会互相覆盖。
+     */
+    suspend fun setArchiveTabVisible(type: ArchiveType, visible: Boolean) {
         context.dataStore.edit { prefs ->
-            prefs[SHOW_ARCHIVE_SWITCHER_KEY] = enabled
+            val current = readVisibleArchiveTabs(prefs)
+            val updated = if (visible) current + type else current - type
+            writeVisibleArchiveTabs(prefs, updated)
         }
     }
 

@@ -73,11 +73,11 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     /**
-     * 图鉴顶栏「舰娘/学生/星原」档案切换按钮开关，默认开启。
+     * 图鉴顶栏保留的「舰娘/学生/星原」档案切换按钮，默认全部保留。
      * null=尚未从 DataStore 加载完成：下游以 null 为准跳过首组合动画，
-     * 避免冷启动幽灵默认值 true→持久化 false 触发收拢动画重播。
+     * 避免冷启动先按默认值全部展开、再按持久化子集收拢的动画重播。
      */
-    val showArchiveSwitcher: StateFlow<Boolean?> = settings.showArchiveSwitcher
+    val visibleArchiveTabs: StateFlow<Set<ArchiveType>?> = settings.visibleArchiveTabs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val autoCheckUpdateEnabled: StateFlow<Boolean> = settings.autoCheckUpdateEnabled
@@ -117,8 +117,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settings.setHideStatusBar(hide) }
     }
 
-    fun setShowArchiveSwitcher(enabled: Boolean) {
-        viewModelScope.launch { settings.setShowArchiveSwitcher(enabled) }
+    /** 勾选/取消勾选单个顶栏档案按钮（DataStore 内原子更新，连续点击不丢状态） */
+    fun setArchiveTabVisible(type: ArchiveType, visible: Boolean) {
+        viewModelScope.launch { settings.setArchiveTabVisible(type, visible) }
+    }
+
+    /** 恢复显示全部档案切换按钮 */
+    fun showAllArchiveTabs() {
+        viewModelScope.launch { settings.setVisibleArchiveTabs(ArchiveType.switcherOrder) }
     }
 
     fun setAutoCheckUpdateEnabled(enabled: Boolean) {

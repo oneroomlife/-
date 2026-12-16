@@ -442,10 +442,10 @@ fun AppContent() {
                         val viewModel: GalleryViewModel = hiltViewModel()
                         val state by viewModel.state.collectAsStateWithLifecycle()
                         val filteredShips by viewModel.filteredShips.collectAsStateWithLifecycle()
-                        // 档案切换按钮开关（设置页「显示」区），关闭后船坞顶栏隐藏「舰娘/学生」切换器
+                        // 顶栏保留的档案切换按钮（设置页逐项选择）；空集合时船坞顶栏隐藏切换器
                         val settingsViewModel: SettingsViewModel = hiltViewModel()
-                        val showArchiveSwitcher by settingsViewModel.showArchiveSwitcher.collectAsStateWithLifecycle()
-                        // 档案类型变化时同步底部导航标签：DOCK→"船坞"，STUDENT→"成员"
+                        val visibleArchiveTabs by settingsViewModel.visibleArchiveTabs.collectAsStateWithLifecycle()
+                        // 档案类型变化时同步底部导航标签：DOCK→"船坞"，STUDENT→"成员"，AZUR→"星原"
                         LaunchedEffect(state.archiveType) {
                             galleryLabel = state.archiveType.navLabel
                         }
@@ -485,7 +485,7 @@ fun AppContent() {
                             onScrollStateChange = { isScrolling ->
                                 isBottomBarVisible = !isScrolling
                             },
-                            showArchiveSwitcher = showArchiveSwitcher,
+                            visibleArchiveTabs = visibleArchiveTabs,
                             onOpenShipDetail = { ship ->
                                 navController.navigate(
                                     "ship_detail/${Uri.encode(ship.name)}?archiveType=${ship.archiveType}"

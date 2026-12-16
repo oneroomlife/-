@@ -74,6 +74,7 @@ import com.azurlane.blyy.ui.components.BlyyTopBar
 import com.azurlane.blyy.ui.components.ShipCard
 import com.azurlane.blyy.ui.components.ShipCardShimmer
 import com.azurlane.blyy.ui.theme.*
+import com.azurlane.blyy.viewmodel.ArchiveType
 import com.azurlane.blyy.viewmodel.GalleryIntent
 import com.azurlane.blyy.viewmodel.GalleryViewState
 import com.azurlane.blyy.ui.components.rememberBlyyHaptics
@@ -111,10 +112,10 @@ fun GalleryScreen(
      */
     onCropAvatar: (Ship, source: String, label: String) -> Unit = { _, _, _ -> },
     /**
-     * 船坞顶栏「舰娘/学生」档案切换按钮开关（设置页控制）。
+     * 船坞顶栏保留的档案切换按钮（设置页逐项选择）。
      * null=设置尚未加载完成：切换器跳过首组合（不播动画），避免冷启动重播收拢动画
      */
-    showArchiveSwitcher: Boolean? = true,
+    visibleArchiveTabs: Set<ArchiveType>? = ArchiveType.defaultSwitcherTabs,
     /** 长按菜单「档案」：进入站内舰娘详情页 */
     onOpenShipDetail: (Ship) -> Unit = {},
     onScrollStateChange: (isScrolling: Boolean) -> Unit = { _ -> }
@@ -523,7 +524,7 @@ fun GalleryScreen(
                     haptic(BlyyHaptic.Tick)
                     onIntent(GalleryIntent.SwitchArchive(newType))
                 },
-                showArchiveSwitcher = showArchiveSwitcher,
+                visibleArchiveTabs = visibleArchiveTabs,
                 isRefreshing = state.isRefreshing,
                 isCacheHit = state.isCacheHit,
                 cacheTimestamp = state.cacheTimestamp,
