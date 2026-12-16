@@ -16,6 +16,22 @@ import java.net.URL
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Markdown 标题前缀（行首 # 号），更新日志展示为纯文本时只去掉标记、保留标题文字 */
+private val CHANGELOG_HEADING_PATTERN = Regex("(?m)^#+[ \\t]*")
+
+/**
+ * 将 GitHub Release 的 Markdown 正文整理为可直接展示的纯文本。
+ *
+ * 更新日志不在数据层做长度截断：启动更新弹窗与「关于」页都会自行限制内容区高度并支持滚动，
+ * 数据层若按固定字符数裁剪，超出部分会在任何界面都看不到。
+ */
+internal fun formatChangelog(body: String): String =
+    body
+        .replace("\r\n", "\n")
+        .replace('\r', '\n')
+        .replace(CHANGELOG_HEADING_PATTERN, "")
+        .trim()
+
 /**
  * 应用更新检测结果
  *
@@ -410,7 +426,7 @@ class AppUpdateChecker @Inject constructor(
             val body = release.optString("body", "").trim()
             val htmlUrl = release.optString("html_url", GITHUB_RELEASE_PAGE)
 
-            // 格式化 changelog - 限制长度，截断过长内容
+            // 格式化 changelog —— 只清理 Markdown 标题标记，完整保留正文
             val formattedChangelog = formatChangelog(body)
 
             val assets = release.optJSONArray("assets")
@@ -440,23 +456,6 @@ class AppUpdateChecker @Inject constructor(
             Log.e(TAG, "Failed to parse release response: ${e.message}", e)
             null
         }
-    }
-
-    private fun formatChangelog(body: String): String {
-        if (body.isEmpty()) return ""
-
-        // 移除 Markdown 标题标记，保留内容
-        var formatted = body
-            .replace(Regex("^#+\\s*"), "")
-            .replace(Regex("\\n#+\\s*"), "\n")
-            .trim()
-
-        // 限制长度，避免弹窗过大
-        if (formatted.length > 500) {
-            formatted = formatted.take(500) + "..."
-        }
-
-        return formatted
     }
 
     private fun isNewerVersion(latestVersion: String): Boolean {

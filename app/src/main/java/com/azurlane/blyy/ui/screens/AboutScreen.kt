@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +85,9 @@ import com.azurlane.blyy.viewmodel.AboutViewModel
 import com.azurlane.blyy.viewmodel.UpdateStatus
 
 private const val REPO_URL = "https://github.com/oneroomlife/blyy"
+
+/** 更新日志阅读区最大高度：超出后在面板内独立滚动，不把下载入口挤出页面 */
+private val ChangelogViewportMaxHeight = 220.dp
 
 @Composable
 fun AboutScreen(
@@ -439,14 +444,7 @@ private fun CheckUpdateSection(
                                 isSuccess = false
                             )
                             if (status.changelog.isNotEmpty()) {
-                                BlyyPanel(modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = status.changelog,
-                                        style = AppTypography.BodySmall,
-                                        modifier = Modifier.padding(AppSpacing.Sm),
-                                        maxLines = 5
-                                    )
-                                }
+                                UpdateChangelogPanel(changelog = status.changelog)
                             }
                             // 更新渠道选择
                             Text(
@@ -504,6 +502,71 @@ private fun CheckUpdateSection(
                     }
                     else -> {}
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 更新日志阅读区。
+ *
+ * 保持完整正文（不设 maxLines），在限定高度内提供独立的纵向滚动；
+ * 外层「关于」页仍可正常滚动，日志区域滑到边界后由嵌套滚动交还手势。
+ */
+@Composable
+private fun UpdateChangelogPanel(changelog: String) {
+    val scrollState = rememberScrollState()
+
+    // 同一位置重新检查出另一个版本时回到日志顶部，避免沿用上一次的滚动偏移
+    LaunchedEffect(changelog) {
+        scrollState.scrollTo(0)
+    }
+
+    BlyyPanel(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = AppSpacing.Md,
+                        end = AppSpacing.Md,
+                        top = AppSpacing.Sm,
+                        bottom = AppSpacing.Xs
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "更新日志",
+                    style = AppTypography.LabelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                if (scrollState.maxValue > 0) {
+                    Text(
+                        text = "上下滑动查看完整内容",
+                        style = AppTypography.LabelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = ChangelogViewportMaxHeight)
+                    .verticalScroll(scrollState)
+            ) {
+                Text(
+                    text = changelog,
+                    style = AppTypography.BodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(
+                        start = AppSpacing.Md,
+                        end = AppSpacing.Md,
+                        bottom = AppSpacing.Md
+                    )
+                )
             }
         }
     }
