@@ -828,8 +828,32 @@ private class SpineRenderer(
     @Volatile private var currentDirPath: String = dirPath
     /** 当前 Spine 资源三件套主名（@Volatile 支持 GL 线程热重载时读取最新值） */
     @Volatile private var currentAssetName: String = assetName
-    /** TextureAtlas 引用，热重载时需 dispose 释放旧 GL 纹理 */
-    private var atlas: TextureAtlas? = null
+    /**
+     * 一次性建好、整体替换的资源快照。
+     *
+     * **为什么要有这个类型**：2026-12-16 的 bug（3.8 资源只显示一帧残影）根因是
+     * 加载函数里把 `skeleton` / `atlas` 的**字段赋值漏掉了** —— 只给局部变量赋了值。
+     * 这种缺陷既没有编译错误也没有运行时异常，日志照样打印「Loaded」，只能靠人眼比对画面。
+     *
+     * 现在改成：加载期间所有产物先装进这个 data class，成功后 `installed` 一次性整体替换。
+     * 漏掉其中一个字段会在**构造点**就编译不过（必填参数），而不是在渲染时静默失效。
+     */
+    private data class InstalledAsset(
+        val atlas: TextureAtlas,
+        val skeleton: Skeleton,
+        val state: AnimationState,
+        val renderer: SkeletonRenderer,
+        val batch: PolygonSpriteBatch
+    )
+
+    /** 当前生效的资源（null = 尚未加载成功）。渲染循环只读它，不读零散字段。 */
+    @Volatile private var installed: InstalledAsset? = null
+
+    // 以下五个只是 [installed] 的只读投影：保留原有调用点（onDrawFrame 等）不改，
+    // 但**不存在独立赋值** —— 想改其中任何一个都必须整体替换 [installed]，
+    // 从类型层面杜绝「漏赋值」。
+    private val atlas: TextureAtlas? get() = installed?.atlas
+    private val batch: PolygonSpriteBatch? get() = installed?.batch
 
     /**
      * 预定义的 idle 动画名集合（覆盖碧蓝航线 SD 小人常见命名）。
@@ -867,10 +891,9 @@ private class SpineRenderer(
         "hurt", "hit", "down", "fall", "gameover"
     )
 
-    private var batch: PolygonSpriteBatch? = null
-    private var skeleton: Skeleton? = null
-    private var animState: AnimationState? = null
-    private var renderer: SkeletonRenderer? = null
+    private val skeleton: Skeleton? get() = installed?.skeleton
+    private val animState: AnimationState? get() = installed?.state
+    private val renderer: SkeletonRenderer? get() = installed?.renderer
     private var stubGraphics: StubGraphics? = null
 
     /** 所有动画名列表（加载后填充） */
@@ -1107,12 +1130,8 @@ private class SpineRenderer(
         isPlayingAction = false
         isDragging = false
 
-        // 旧资源快照：加载成功前一律不释放，失败时原样回滚（见 catch）
-        val previousAtlas = atlas
-        val previousBatch = batch
-        val previousSkeleton = skeleton
-        val previousState = animState
-        val previousRenderer = renderer
+        // 旧资源快照：加载成功前一律不释放，失败时原样保留（见 catch）
+        val previous = installed
 
         try {
             val skelFile: FileHandle = Gdx.files.absolute("$currentDirPath/$currentAssetName.skel")
@@ -1300,7 +1319,7 @@ private class SpineRenderer(
             val stateData = AnimationStateData(skeletonData).apply {
                 defaultMix = 0.2f
             }
-            animState = AnimationState(stateData).apply {
+            val newState = AnimationState(stateData).apply {
                 // 默认播放随机 idle 动画（循环）
                 val initialIdle = pickFullBodyIdle()
                 setAnimation(0, initialIdle, true)
@@ -1332,11 +1351,11 @@ private class SpineRenderer(
             // 预乘 alpha（multiplier = alpha），这正是 pma 图集要求的顶点语义，
             // 单靠 batch 混合函数无法复现 —— 所以判定结果必须同时喂给 renderer。
             val premultiplied = atlasUsesPremultipliedAlpha(atlasFile, newAtlas)
-            renderer = SkeletonRenderer().apply {
+            val newRenderer = SkeletonRenderer().apply {
                 premultipliedAlpha = premultiplied
             }
             Log.i(TAG, "SkeletonRenderer.premultipliedAlpha=$premultiplied")
-            batch = PolygonSpriteBatch().apply {
+            val newBatch = PolygonSpriteBatch().apply {
                 if (premultiplied) {
                     // 初始值（首帧 draw 会再设一次，保持一致避免首帧闪烁）
                     setBlendFunction(
@@ -1345,30 +1364,32 @@ private class SpineRenderer(
                     )
                 }
             }
-            // ── 原子替换完成：到这里新资源已经全部就绪，才释放旧资源 ──────────────
-            // 顺序很关键：先让新 skeleton/atlas/renderer/batch 全部就位，再 dispose 旧 atlas。
-            // 旧实现开头就 dispose，加载期间（几十~上百 ms）onDrawFrame 只清屏 → 闪白/闪黑。
-            if (previousAtlas != null && previousAtlas !== newAtlas) {
-                runCatching { previousAtlas.dispose() }
+            // ── 原子替换：一次性装好整份资源快照 ──────────────────────────────────
+            //
+            // `InstalledAsset` 的 5 个字段都是必填参数，漏一个就编译不过 ——
+            // 这是对「2026-12-16 只给局部变量赋值、字段漏更新」那个 bug 的结构性防御：
+            // 那次没有编译错误、没有异常，日志照样打印「Loaded」，画面却只出残影。
+            installed = InstalledAsset(
+                atlas = newAtlas,
+                skeleton = newSkeleton,
+                state = newState,
+                renderer = newRenderer,
+                batch = newBatch
+            )
+            // 旧资源到这里才释放（顺序反了会在加载期间露出空帧 → 闪）
+            if (previous != null) {
+                runCatching { previous.atlas.dispose() }
+                runCatching { previous.batch.dispose() }
             }
-            if (previousBatch != null && previousBatch !== batch) {
-                runCatching { previousBatch.dispose() }
-            }
+            loadFailed = false
             lastTimeNs = System.nanoTime()
         } catch (e: Exception) {
-            // 回滚：新资源没建成就把旧资源放回去，绝不留「skeleton 有值、atlas 已废」
-            // 或「skeleton 为 null」的空白状态 —— 否则切皮肤失败会变成一片空白/闪烁。
-            val recovered = previousSkeleton != null
-            if (recovered) {
-                skeleton = previousSkeleton
-                animState = previousState
-                renderer = previousRenderer
-                batch = previousBatch
-                atlas = previousAtlas
-                loadFailed = false
-                Log.e(TAG, "Failed to load Spine asset=$currentAssetName，已回滚到上一个资源", e)
+            // 回滚：`installed` 只在成功路径被替换，这里它仍是旧值，天然「原封不动」。
+            // 无需逐字段手工恢复 —— 那正是容易漏字段的地方。
+            loadFailed = previous == null
+            if (previous != null) {
+                Log.e(TAG, "Failed to load Spine asset=$currentAssetName，已保留上一个资源", e)
             } else {
-                loadFailed = true
                 Log.e(TAG, "Failed to load Spine asset=$currentAssetName", e)
             }
         }
