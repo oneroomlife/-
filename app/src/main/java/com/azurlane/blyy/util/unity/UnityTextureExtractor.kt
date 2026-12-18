@@ -91,7 +91,9 @@ internal object UnityTextureExtractor {
         try {
             // 直通 alpha 落盘 + 边缘颜色扩散：图集分区之间的透明像素若保留 RGB=0，
             // 渲染时被双线性采样就会把黑色插进轮廓（用户看到的「接缝黑边」）。
-            ArgbPngWriter.write(bitmap, outFile)
+            // 解包即输出非预乘（直通）alpha：部分旧动态皮肤/道具贴图没有 pma 声明，
+            // 但原始像素的 RGB 已被 alpha 乘过；写盘前检测并还原，避免查看器再乘一次 alpha。
+            ArgbPngWriter.write(bitmap, outFile, straightenIfPma = true)
             return bitmap.width to bitmap.height
         } finally {
             if (!bitmap.isRecycled) bitmap.recycle()
@@ -150,7 +152,7 @@ internal object UnityTextureExtractor {
         }
         // 超过上限时按比例降采样（RGBA32 多为老资源，保持与压缩路径一致的语义）
         val limit = if (maxSide <= 0) 0 else maxSide
-        var bitmap = Bitmap.createBitmap(argb, texture.width, texture.height, Bitmap.Config.ARGB_8888)
+        var bitmap = ArgbPngWriter.toStraightBitmap(argb, texture.width, texture.height)
         val longest = maxOf(bitmap.width, bitmap.height)
         if (limit in 1 until longest) {
             val scale = limit.toFloat() / longest
@@ -161,7 +163,9 @@ internal object UnityTextureExtractor {
                 true
             )
             if (scaled !== bitmap) bitmap.recycle()
-            bitmap = scaled
+            val straight = ArgbPngWriter.straightCopy(scaled)
+            if (straight !== scaled) scaled.recycle()
+            bitmap = straight
         }
         return bitmap
     }

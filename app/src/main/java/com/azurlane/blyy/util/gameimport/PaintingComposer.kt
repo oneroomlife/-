@@ -433,7 +433,9 @@ internal class PaintingComposer(private val context: Context) {
 
         val raster = MeshRasterizer.rasterize(mesh, pixels, atlasWidth, atlasHeight)
         if (raster == null || raster.width * raster.height < MIN_USABLE_PIXELS) return null
-        return Bitmap.createBitmap(raster.pixels, raster.width, raster.height, Bitmap.Config.ARGB_8888)
+        return com.azurlane.blyy.util.unity.ArgbPngWriter.toStraightBitmap(
+            raster.pixels, raster.width, raster.height
+        )
     }
 
     private fun findMesh(preferred: Source, meshPathId: Long, sources: List<Source>): UnityMesh? {

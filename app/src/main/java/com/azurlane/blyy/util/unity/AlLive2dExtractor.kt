@@ -59,7 +59,11 @@ class AlLive2dExtractor @Inject constructor(
          * 2 → 3：贴图解码改用共享的 [UnityTextureExtractor]（支持 ASTC 5x5/6x6/… 与
          *        RGBA32 翻转），并复用解压镜像缓存避免重复解压
          */
-        const val EXTRACTOR_VERSION = 3
+    /**
+     * 4 = 纹理解码统一返回非预乘（直通）位图，透明边缘不再经过默认预乘存储损失颜色；
+     *     旧 Live2D 产物重新导入可刷新贴图 PNG（管线版本随之升级标记「有更新」）。
+     */
+    const val EXTRACTOR_VERSION = 4
 
         private const val MOC3_HEADER_PROBE = 512
         private const val COPY_CHUNK = 1 shl 20

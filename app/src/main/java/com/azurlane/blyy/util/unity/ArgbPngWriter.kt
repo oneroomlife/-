@@ -27,11 +27,11 @@ internal object ArgbPngWriter {
     /**
      * 超过该像素数就不再为了扩散额外申请整图 int 数组。
      *
-     * 8M 像素 ≈ 32MB 的临时数组。4K 图集（4096² = 16.7M）本来就已经贴着内存上限，
-     * 再要一份整图数组在弱机上会直接把进程顶掉 —— 这类图退化为「直接压缩」，
-     * 只是没有边缘扩散，不会有别的问题。
+     * 17M 像素覆盖 4096²（16.7M）整页图集：直通位图可原地 getPixels → 扩散 → setPixels，
+     * 只额外占一份 IntArray（约 64MB），不再像旧阈值 8M 那样把 4K 页直接跳过扩散。
+     * 更大的图（>17M）才退化为直接压缩。
      */
-    const val MAX_BLEED_PIXELS = 8_000_000
+    const val MAX_BLEED_PIXELS = 17_000_000
 
     /**
      * 写直通 alpha PNG（带边缘颜色扩散）。
@@ -44,10 +44,22 @@ internal object ArgbPngWriter {
         width: Int,
         height: Int,
         outFile: File,
-        bleedPasses: Int = AlphaBleed.DEFAULT_PASSES
+        bleedPasses: Int = AlphaBleed.DEFAULT_PASSES,
+        straightenIfPma: Boolean = false
     ): Boolean {
         if (width <= 0 || height <= 0) return false
         if (pixels.size < width * height) return false
+        if (straightenIfPma) {
+            val detection = PremultipliedAlpha.detectArgb(pixels, width, height)
+            if (detection.premultiplied) {
+                PremultipliedAlpha.unpremultiplyInPlace(pixels, width, height)
+                Log.i(
+                    TAG,
+                    "PMA→straight（直通 PNG）：${outFile.name} samples=${detection.coloredSamples} " +
+                        "ok=${"%.3f".format(detection.okFraction)} median=${"%.3f".format(detection.medianRatio)}"
+                )
+            }
+        }
         if (bleedPasses > 0) {
             runCatching { AlphaBleed.bleed(pixels, width, height, bleedPasses) }
                 .onFailure { Log.w(TAG, "边缘颜色扩散失败（忽略）：${it.message}") }
@@ -72,18 +84,69 @@ internal object ArgbPngWriter {
     fun write(
         bitmap: Bitmap,
         outFile: File,
-        maxBleedPixels: Int = MAX_BLEED_PIXELS
+        maxBleedPixels: Int = MAX_BLEED_PIXELS,
+        straightenIfPma: Boolean = false
     ): Boolean {
         val width = bitmap.width
         val height = bitmap.height
         if (width <= 0 || height <= 0) return false
-        if (width.toLong() * height <= maxBleedPixels && bitmap.config != Bitmap.Config.HARDWARE) {
+        val pixelsCount = width.toLong() * height
+        if (bitmap.config == Bitmap.Config.HARDWARE) {
+            // Hardware Bitmap 无法 getPixels/setPixels；直接交给系统编码。
+            outFile.parentFile?.mkdirs()
+            outFile.outputStream().buffered().use { stream ->
+                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                    throw IOException("PNG 编码失败：${outFile.name}")
+                }
+            }
+            return true
+        }
+        if (pixelsCount <= maxBleedPixels) {
             val pixels = IntArray(width * height)
             val read = runCatching {
                 bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
             }.isSuccess
-            if (read) return write(pixels, width, height, outFile)
+            if (read) {
+                if (straightenIfPma) {
+                    val detection = PremultipliedAlpha.detectArgb(pixels, width, height)
+                    if (detection.premultiplied) {
+                        PremultipliedAlpha.unpremultiplyInPlace(pixels, width, height)
+                        Log.i(
+                            TAG,
+                            "PMA→straight（解码位图）：${outFile.name} " +
+                                "samples=${detection.coloredSamples} ok=${"%.3f".format(detection.okFraction)} " +
+                                "median=${"%.3f".format(detection.medianRatio)}"
+                        )
+                    }
+                }
+                // 解码器返回的直通位图（setPremultiplied(false)）可直接原地写回，
+                // 省去再分配一张 64MB 直通位图的峰值内存。
+                if (bitmap.isMutable && !bitmap.isPremultiplied && bitmap.config == Bitmap.Config.ARGB_8888) {
+                    runCatching { AlphaBleed.bleed(pixels, width, height, AlphaBleed.DEFAULT_PASSES) }
+                        .onFailure { Log.w(TAG, "边缘颜色扩散失败（忽略）：${it.message}") }
+                    val wrote = runCatching {
+                        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+                    }
+                    if (wrote.isFailure || bitmap.isPremultiplied) {
+                        wrote.exceptionOrNull()?.let {
+                            Log.w(TAG, "直通位图回写失败，改为新建直通位图：${it.message}")
+                        }
+                        return write(pixels, width, height, outFile, bleedPasses = 0, straightenIfPma = false)
+                    }
+                    return compressBitmap(bitmap, outFile)
+                }
+                return write(pixels, width, height, outFile, straightenIfPma = false)
+            }
         }
+        // 超大图或无法读取像素的位图：直通位图直接压缩（alpha=0 的 RGB 已保留）；
+        // 预乘位图则先经 getPixels（非预乘颜色）重建直通 PNG，避免把预乘字节误标为直通。
+        if (!bitmap.isPremultiplied && !straightenIfPma) return compressBitmap(bitmap, outFile)
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        return write(pixels, width, height, outFile, bleedPasses = 0, straightenIfPma = straightenIfPma)
+    }
+
+    private fun compressBitmap(bitmap: Bitmap, outFile: File): Boolean {
         outFile.parentFile?.mkdirs()
         outFile.outputStream().buffered().use { stream ->
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
@@ -91,6 +154,19 @@ internal object ArgbPngWriter {
             }
         }
         return true
+    }
+
+    /**
+     * 把可能带预乘标记的位图转成直通位图。已经是直通（`!isPremultiplied`）时原样返回。
+     * `Bitmap.getPixels` 返回非预乘 ARGB，重建时必须先 `setPremultiplied(false)` 再写像素。
+     */
+    fun straightCopy(bitmap: Bitmap): Bitmap {
+        if (!bitmap.isPremultiplied) return bitmap
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        return toStraightBitmap(pixels, w, h)
     }
 
     /**

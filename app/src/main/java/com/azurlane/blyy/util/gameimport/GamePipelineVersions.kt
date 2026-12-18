@@ -27,8 +27,12 @@ object GamePipelineVersions {
      * 5 = **直通 alpha + 边缘颜色扩散**落盘：图集页的透明像素补上邻居颜色，
      *     渲染用非预乘混合（`SRC_ALPHA, ONE_MINUS_SRC_ALPHA`）。版本 4 的页 PNG
      *     透明区是纯黑，缩放/过滤时会在部件轮廓留下黑边，需重解包。
+     * 6 = **纹理解包统一输出非预乘（直通）alpha**：ASTC 软件/GL 解码、RGBA32 与
+     *     缩放路径都先 `setPremultiplied(false)` 再写像素/PNG，4K 图集也走 RGB 边缘
+     *     扩散（旧 8M 像素阈值把 4096² 页直接跳过）。旧产物可重新导入获得全新贴图；
+     *     未重新导入的旧页由运行期 SpineAtlasLoader 做 RGBA 外扩兜底。
      */
-    const val SPINE = 5
+    const val SPINE = 6
 
     /**
      * 静态立绘：
@@ -47,14 +51,18 @@ object GamePipelineVersions {
      * 5 = **碎片拼接的接缝修复**：网格光栅化改为按像素空间外扩半像素
      *     （相邻碎片必然重叠），并对产物做直通 alpha 的边缘颜色扩散。
      *     版本 4 的产物在碎片交界处有一条半透明暗缝，需重解包。
+     * 6 = 底层纹理解码统一输出**非预乘（直通）alpha** 位图（ASTC/GL/RGBA32 与缩放
+     *     路径都不再落到默认预乘存储），4K 图页也纳入边缘扩散；旧合成图重新解包含
+     *     透明边缘与 gutter 的直通颜色。
      */
-    const val PAINTING = 5
+    const val PAINTING = 6
 
     /**
      * 过场图：
      * 1 = 初版（取包内最大贴图，1920×1080 ASTC 6x6；侧车复用立绘结构）
+     * 2 = 纹理解码输出非预乘 alpha 位图（直通写盘，保留透明区 RGB 与半透明准确边缘）
      */
-    const val LOADING_BG = 1
+    const val LOADING_BG = 2
 
     fun of(kind: GameAssetKind): Int = when (kind) {
         GameAssetKind.LIVE2D -> LIVE2D

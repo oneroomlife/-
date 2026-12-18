@@ -494,11 +494,15 @@ object CompressedTextureDecoder {
         val decodedW = if (decodeAtTarget) outW else width
         val decodedH = if (decodeAtTarget) outH else height
         return try {
-            var bitmap = Bitmap.createBitmap(argb, decodedW, decodedH, Bitmap.Config.ARGB_8888)
+            // ASTC 解码结果是直通（非预乘）ARGB；位图必须显式声明 isPremultiplied=false，
+            // 否则默认预乘存储会抹掉 alpha=0 gutter 的 RGB，半透明边缘也会反复量化发暗。
+            var bitmap = ArgbPngWriter.toStraightBitmap(argb, decodedW, decodedH)
             if (needScale && !decodeAtTarget) {
                 val scaled = Bitmap.createScaledBitmap(bitmap, outW, outH, true)
                 if (scaled !== bitmap) bitmap.recycle()
-                bitmap = scaled
+                val straight = ArgbPngWriter.straightCopy(scaled)
+                if (straight !== scaled) scaled.recycle()
+                bitmap = straight
             }
             bitmap
         } catch (e: IllegalArgumentException) {
@@ -723,7 +727,8 @@ object CompressedTextureDecoder {
             // 图集 rotate 的像素补偿**不在这里做**：Spine 的旋转语义由 atlas 的
             // `rotate` + 运行时 `updateUVs` / `updateOffset` 决定，在像素上再翻
             // 一次会双倍旋转并串到相邻区域（历史 bug，见 SpineAtlasParser 文档）。
-            return Bitmap.createBitmap(argb, outW, outH, Bitmap.Config.ARGB_8888)
+            // glReadPixels 结果同样是直通 alpha（FBO 关闭了混合）；直接声明非预乘位图。
+            return ArgbPngWriter.toStraightBitmap(argb, outW, outH)
         } finally {
             runCatching {
                 if (program != 0) GLES20.glDeleteProgram(program)
