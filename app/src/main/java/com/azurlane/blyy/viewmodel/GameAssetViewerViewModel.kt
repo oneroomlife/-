@@ -11,12 +11,16 @@ import com.azurlane.blyy.util.gameimport.GameAssetInfo
 import com.azurlane.blyy.util.gameimport.GameAssetKind
 import com.azurlane.blyy.util.gameimport.GameAssetLibrary
 import com.azurlane.blyy.util.gameimport.GameAssetNaming
+import com.azurlane.blyy.util.gameimport.SpineSkinGrouping
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 
 /**
@@ -45,6 +49,14 @@ class GameAssetViewerViewModel @Inject constructor(
         val loading: Boolean = true,
         val asset: GameAssetInfo? = null,
         val error: String? = null,
+        /**
+         * 动态皮肤同组图层目录（B/M/T 分包）。
+         *
+         * `zhibojianb` 与 `zhibojiant` 是同一皮肤的相邻两个资源；打开任意一个都要把
+         * 另一个目录一起交给 Spine 渲染器合成，否则只显示背景或只显示人物。
+         * 非分层资源/其它类型为空。
+         */
+        val layerDirs: List<File> = emptyList(),
         /** wiki 换装名序列快照：仅用于在真实皮肤名就绪后触发重组 */
         val skinNameSequences: Map<String, List<String>> = emptyMap(),
         /** 正在导出（按钮转圈 + 防重复点击） */
@@ -62,10 +74,19 @@ class GameAssetViewerViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             val asset = runCatching { library.find(kind, assetId) }.getOrNull()
+            val layerDirs = if (asset != null && kind == GameAssetKind.DYNAMIC_SKIN) {
+                withContext(Dispatchers.IO) {
+                    runCatching { SpineSkinGrouping.companionDirs(asset.dir, asset.id) }
+                        .getOrDefault(listOf(asset.dir))
+                }
+            } else {
+                emptyList()
+            }
             _state.update {
                 it.copy(
                     loading = false,
                     asset = asset,
+                    layerDirs = layerDirs,
                     error = if (asset == null) "资源不存在或已被删除" else null
                 )
             }

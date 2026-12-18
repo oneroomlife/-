@@ -5,19 +5,23 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +89,14 @@ fun GameAssetViewerScreen(onBack: () -> Unit) {
     val viewModel: GameAssetViewerViewModel = hiltViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val asset = state.asset
+    // 多骨骼资源（如旧版动态皮肤的 _hx 换装、4.x 动态皮肤的 B/M/T 图层组）
+    // 默认primary，可在顶部切换查看；4.x 选 T_hx 会优先用该变体替换同一人物层。
+    var selectedSkeleton by rememberSaveable(asset?.kind?.key, asset?.id) {
+        mutableStateOf<String?>(null)
+    }
+    val activeSkeleton = selectedSkeleton
+        ?.takeIf { name -> asset?.skeletons?.any { it.equals(name, ignoreCase = true) } == true }
+        ?: state.skeleton
 
     // 复位信号：递增即让渲染视图把平移/缩放归零（不持有 View 引用）
     var resetSignal by remember { mutableIntStateOf(0) }
@@ -180,6 +193,15 @@ fun GameAssetViewerScreen(onBack: () -> Unit) {
             }
         )
 
+        if (asset?.isSpine == true && asset.skeletons.size > 1) {
+            SkeletonSelectorRow(
+                names = asset.skeletons,
+                selected = activeSkeleton,
+                onSelect = { selectedSkeleton = it },
+                modifier = Modifier.graphicsLayer { alpha = contentAlpha.value }
+            )
+        }
+
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -237,11 +259,14 @@ fun GameAssetViewerScreen(onBack: () -> Unit) {
                 }
 
                 asset.isSpine -> {
-                    val skeleton = state.skeleton
+                    val skeleton = activeSkeleton
                     if (skeleton != null) {
                         SpineSdView(
                             dirPath = asset.dir.absolutePath,
                             assetName = skeleton,
+                            extraLayerDirs = state.layerDirs
+                                .map { it.absolutePath }
+                                .filter { it != asset.dir.absolutePath },
                             modifier = Modifier.fillMaxSize(),
                             panZoomEnabled = true,
                             resetSignal = resetSignal,
@@ -263,6 +288,38 @@ fun GameAssetViewerScreen(onBack: () -> Unit) {
                     color = Color.White.copy(alpha = 0.8f)
                 )
             }
+        }
+    }
+}
+
+/** 多骨骼切换条：横向滚动，小屏不挤压顶栏；样式跟随主题。 */
+@Composable
+private fun SkeletonSelectorRow(
+    names: List<String>,
+    selected: String?,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "骨骼",
+            style = AppTypography.LabelMedium,
+            color = Color.White.copy(alpha = 0.65f)
+        )
+        names.forEach { name ->
+            FilterChip(
+                selected = name.equals(selected, ignoreCase = true),
+                onClick = { onSelect(name) },
+                label = { Text(name, style = AppTypography.LabelMedium) },
+                modifier = Modifier.height(34.dp)
+            )
         }
     }
 }

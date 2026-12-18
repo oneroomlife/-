@@ -59,11 +59,14 @@ private const val FIT_MARGIN4 = 0.92f
 private class LayerRuntime(
     val name: String,
     val atlas: TextureAtlas,
+    val premultipliedAlpha: Boolean,
     val data: SkeletonData,
     val skeleton: Skeleton,
     val state: AnimationState,
     /** 该层的待机动画名（可能与其他层不同） */
-    val idle: String?
+    val idle: String?,
+    /** SD 小人专用：图集 region 不透明范围（动态皮肤多图层不加载，节省一次整页 PNG 扫描） */
+    val regionAlpha: Map<String, RegionAlpha> = emptyMap()
 ) {
     fun dispose() {
         runCatching { atlas.dispose() }
@@ -78,16 +81,18 @@ private class LayerRuntime(
  * `com.esotericsoftware.spine`，无法共存，因此 4.x 那份在打包前被重定位成 `spine4.*`
  * （见 `tools/spine4/`），由 [SpineSdView] 按骨骼版本分派到本组件。
  *
- * 与 3.8 实现（[SpineSdView]）的差别：
- * - 只保留查看器所需的能力：加载、循环待机动画、点击播一个动作、拖动平移 / 双指缩放 / 双击复位；
- * - 不再做「逐部件可见内容度量」与逐部件命中测试（那套逻辑深度依赖 3.8 的 slot/attachment API），
- *   取景改用 `Skeleton.getBounds()` 的世界包围盒（对 SD 小人足够准）；
- * - 帧率节流按 [targetFrameRate] 简单降频，`renderingEnabled=false` 时停帧。
+ * 与 3.8 实现（[SpineSdView]）对齐的部分：
+ * - 加载、循环待机动画、点击播动作、拖动平移 / 双指缩放 / 双击复位；
+ * - SD 小人按「可见内容」取景（[Spine4ContentProbe] + [FrameBoxSelector]），悬浮窗逐部件命中；
+ * - 与 3.8 共用 [SpineAtlasLoader]（RGBA 分区外扩消除透明接缝 + pma 声明）；
+ * - vsync 按需出帧、生命周期停启、原子替换资源。
  */
 @Composable
 fun Spine4SdView(
     dirPath: String,
     assetName: String,
+    /** 同皮肤的其它分包目录（如 zhibojianb 背景 + zhibojiant 人物），按资源归组传入 */
+    extraLayerDirs: List<String> = emptyList(),
     modifier: Modifier = Modifier,
     scaleMultiplier: Float = 1f,
     touchEnabled: Boolean = true,
@@ -122,7 +127,7 @@ fun Spine4SdView(
                 view.renderingEnabled = renderingEnabled
                 view.onContentAspect = onContentAspect
                 view.onError = onError
-                view.load(dirPath, assetName)
+                view.load(dirPath, assetName, extraLayerDirs)
                 view.syncRenderLoop()
                 viewRef.value = view
             }
@@ -140,7 +145,7 @@ fun Spine4SdView(
             view.renderingEnabled = renderingEnabled
             view.onContentAspect = onContentAspect
             view.onError = onError
-            view.load(dirPath, assetName)
+            view.load(dirPath, assetName, extraLayerDirs)
             view.syncRenderLoop()
         }
     )
@@ -194,6 +199,7 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
     /** 待加载的资源（UI 线程写，GL 线程读） */
     @Volatile private var pendingDir: String = ""
     @Volatile private var pendingAsset: String = ""
+    @Volatile private var pendingExtraDirs: List<String> = emptyList()
     @Volatile private var pendingKey: String = ""
 
     @Volatile private var zoom: Float = 1f
@@ -292,7 +298,19 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 if (!panZoomEnabled) return false
+                val previous = zoom
                 zoom = (zoom * detector.scaleFactor).coerceIn(MIN_ZOOM4, MAX_ZOOM4)
+                // 以双指中心为锚点缩放（与 3.8 路径一致）：中心下的内容保持不动。
+                // 旧实现只改 zoom，捏合时画面会从视口中心跳开。
+                val ratio = if (previous > 0f) zoom / previous else 1f
+                if (viewWidth > 0 && viewHeight > 0 && ratio != 1f) {
+                    val centerX = viewWidth / 2f
+                    val centerY = viewHeight / 2f
+                    val focusX = detector.focusX
+                    val focusY = viewHeight - detector.focusY // 屏幕 y 向下 → GL y 向上
+                    panX = panX * ratio + (focusX - centerX) * (1f - ratio)
+                    panY = panY * ratio + (focusY - centerY) * (1f - ratio)
+                }
                 return true
             }
         }
@@ -301,6 +319,9 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
     private val gestureDetector = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
+            // 不 override onDown=true 时 GestureDetector 不会继续派发双击/单击。
+            override fun onDown(e: MotionEvent): Boolean = true
+
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 if (panZoomEnabled) {
                     resetTransform()
@@ -365,12 +386,14 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
     // ------------------------------------------------------------------ 资源加载
 
     /** UI 线程：登记待加载资源；同一份资源不会重复加载 */
-    fun load(dirPath: String, assetName: String) {
-        val key = "$dirPath/$assetName"
+    fun load(dirPath: String, assetName: String, extraLayerDirs: List<String> = emptyList()) {
+        val extras = extraLayerDirs.distinct()
+        val key = "$dirPath/$assetName|${extras.joinToString("|")}"
         if (key == pendingKey) return
         pendingKey = key
         pendingDir = dirPath
         pendingAsset = assetName
+        pendingExtraDirs = extras
         // 上下文还没建好就先不提交：onSurfaceCreated 里会用最新的 pendingKey 再拉一次
         if (surfaceReady) queueEvent { loadOnGlThread() }
     }
@@ -392,17 +415,21 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
         try {
             // ① 决定要画哪几层。动态皮肤常有 B/M/T 三套骨骼（背景/中景/人物），
             //    游戏里是叠着渲染的；旧实现只画 primary 一套 → 人物层从不出现。
-            val order = resolveLayerOrder(dirPath, assetName)
+            val order = SpineLayerComposer.resolve(dirPath, assetName, pendingExtraDirs)
             if (order.isEmpty()) throw IllegalStateException("骨骼文件缺失：$assetName.skel")
+            val isSdCharacter = isCharacterResourceDir(dirPath)
 
             // ② 逐层加载（各自的图集 + 骨骼 + 动画状态）
             var primaryData: SkeletonData? = null
             var primaryIdle: String? = null
             var actionSource: LayerRuntime? = null
-            for (layerName in order) {
-                val runtime = loadLayer(dirPath, layerName) ?: continue
+            for (candidate in order) {
+                val runtime = loadLayer(candidate.dirPath, candidate.assetName, isSdCharacter) ?: continue
                 newLayers += runtime
-                if (primaryData == null || layerName.equals(assetName, ignoreCase = true)) {
+                if (primaryData == null ||
+                    (candidate.assetName.equals(assetName, ignoreCase = true) &&
+                        candidate.dirPath == dirPath)
+                ) {
                     primaryData = runtime.data
                     primaryIdle = runtime.idle
                     actionSource = runtime
@@ -425,9 +452,10 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
             // 只按某一层取景会让其他层被裁掉或缩得很小。
             val canvasW = newLayers.maxOf { it.data.width }
             val canvasH = newLayers.maxOf { it.data.height }
+            val useCharacterFraming = isSdCharacter && newLayers.size == 1
             val frames = ArrayList<Spine4FramingSampler.Box>()
             for (layer in newLayers) {
-                val layerFrames = sampleBoundsAlong(layer.data, layer.skeleton, layer.state, layer.idle)
+                val layerFrames = sampleBoundsAlong(layer, useCharacterFraming)
                 if (layerFrames.isNotEmpty()) {
                     frames += layerFrames
                 } else {
@@ -440,11 +468,12 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
                     )
                 }
             }
-            val representative = Spine4FramingSampler.representative(
-                frames = frames,
-                canvasWidth = canvasW,
-                canvasHeight = canvasH
-            )
+            val representative = if (useCharacterFraming) {
+                // SD 小人：80% 分位面积帧（避开走位/特效极值），与 3.8 口径一致
+                Spine4FramingSampler.representativeForCharacter(frames, canvasW, canvasH)
+            } else {
+                Spine4FramingSampler.representative(frames, canvasW, canvasH)
+            }
             if (representative != null) {
                 boundsSize.set(representative.width, representative.height)
                 contentCenterX = representative.centerX
@@ -501,40 +530,32 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
         }
     }
 
-    /**
-     * 决定要渲染哪几套骨骼。
-     *
-     * 目录里所有 `*.skel` 都参与判断：若存在 `B / M / T` 中至少两种层标，
-     * 就按 `B → M → T` 叠放（见 [SpineLayerPolicy]）；否则只渲染传入的主骨骼
-     * —— 单骨骼资源（`feiteliedadi`、`zhaohe_4`、`2B_2`）行为完全不变。
-     */
-    private fun resolveLayerOrder(dirPath: String, assetName: String): List<String> {
-        val skeletons = File(dirPath).listFiles { f ->
-            f.isFile && f.name.endsWith(".skel", ignoreCase = true)
-        }?.map { it.nameWithoutExtension }?.sorted().orEmpty()
-        if (skeletons.isEmpty()) return emptyList()
-        // 只把「有同名 atlas 的骨骼」交给分层策略，避免把残缺文件算进图层
-        val usable = skeletons.filter { name -> resolveAtlasFileOrNull(dirPath, name) != null }
-        val stamped = usable.map { name ->
-            // 画布尺寸这里用不到，只为满足数据结构；占用极小
-            SpineLayerPolicy.Skeleton(name, 0f, 0f)
-        }
-        val order = SpineLayerPolicy.drawOrder(stamped, primary = assetName)
-        // primary 必须真的存在于目录里，否则退回第一个可用骨骼
-        if (order.none { it.equals(assetName, ignoreCase = true) } &&
-            order.size == 1 && usable.none { it.equals(order.first(), ignoreCase = true) }
-        ) {
-            return listOfNotNull(usable.firstOrNull())
-        }
-        return order
+    /** 是否 SD 小人资源（只有 SD 才做逐部件内容度量；动态皮肤用图层并集取景） */
+    private fun isCharacterResourceDir(dirPath: String): Boolean {
+        val p = dirPath.replace('\\', '/').lowercase()
+        return p.contains("/game_assets/char/") || p.contains("/blhx_sd/")
     }
 
     /** 加载单个图层；失败返回 null（由调用方决定是否整体失败） */
-    private fun loadLayer(dirPath: String, layerName: String): LayerRuntime? {
+    private fun loadLayer(
+        dirPath: String,
+        layerName: String,
+        loadContentMetrics: Boolean
+    ): LayerRuntime? {
         val atlasFile = resolveAtlasFileOrNull(dirPath, layerName) ?: return null
         val skelFile = File(dirPath, "$layerName.skel")
         if (!skelFile.isFile) return null
-        val atlas = TextureAtlas(Gdx.files.absolute(atlasFile.absolutePath))
+        // 与 3.8 运行时共用加载入口：旧版直通 alpha 图集在 GPU 上传前做 RGBA 分区外扩，
+        // 修复透明接缝；同时按图集 pma 声明决定混合，不再硬编码直通。
+        // Screen/Additive/Multiply 槽要求 PMA 纹理语义；先只读骨骼 slot.blendMode 探测，
+        // 再让图集以 PMA 上传，避免 Screen 忽略 alpha 蒙版把柔光贴图整块画出来。
+        val forcePma = Spine4BlendModeProbe.requiresPremultipliedAlpha(skelFile)
+        val loadedAtlas = SpineAtlasLoader.load(
+            Gdx.files.absolute(atlasFile.absolutePath),
+            TAG4,
+            forcePremultipliedAlpha = forcePma
+        )
+        val atlas = loadedAtlas.atlas
         try {
             val data = SkeletonBinary(atlas).readSkeletonData(
                 Gdx.files.absolute(skelFile.absolutePath)
@@ -549,7 +570,16 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
                 data.animations.associate { it.name to it.duration }
             )
             idle?.let { state.setAnimation(0, it, true) }
-            return LayerRuntime(layerName, atlas, data, skeleton, state, idle)
+            val regionAlpha = if (loadContentMetrics) {
+                runCatching { SpineAtlasAlpha.read(atlas, loadedAtlas.pageFiles) }
+                    .onFailure { Log.w(TAG4, "图层 $layerName 图集 alpha 扫描失败，回退几何包围盒", it) }
+                    .getOrDefault(emptyMap())
+            } else {
+                emptyMap()
+            }
+            return LayerRuntime(
+                layerName, atlas, loadedAtlas.premultipliedAlpha, data, skeleton, state, idle, regionAlpha
+            )
         } catch (t: Throwable) {
             runCatching { atlas.dispose() }
             Log.w(TAG4, "图层 $layerName 加载失败（跳过）：${t.message}")
@@ -588,11 +618,13 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
      * @return 各采样时刻的包围盒；动画缺失或解析失败时返回空列表（调用方回退画布）
      */
     private fun sampleBoundsAlong(
-        data: SkeletonData,
-        liveSkeleton: Skeleton,
-        state: AnimationState,
-        idleName: String?
+        layer: LayerRuntime,
+        useContentProbe: Boolean
     ): List<Spine4FramingSampler.Box> {
+        val data = layer.data
+        val liveSkeleton = layer.skeleton
+        val state = layer.state
+        val idleName = layer.idle
         val animation = idleName?.let { name -> data.animations.firstOrNull { it.name == name } }
             ?: return emptyList()
         val probe = Skeleton(data)
@@ -611,15 +643,45 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
                 )
             }.onFailure { return emptyList() }
             probe.updateWorldTransform(Physics.update)
-            offset.setZero()
-            size.setZero()
-            runCatching { probe.getBounds(offset, size, FloatArray()) }
-            frames += Spine4FramingSampler.Box(
-                left = offset.x,
-                bottom = offset.y,
-                width = size.x,
-                height = size.y
-            )
+            var contentBox: ContentBox? = null
+            if (useContentProbe && layer.regionAlpha.isNotEmpty()) {
+                val alphaOf: (String?, String?) -> RegionAlpha = { name, path ->
+                    layer.regionAlpha[name ?: ""] ?: layer.regionAlpha[path ?: ""] ?: RegionAlpha.FULL
+                }
+                val parts = runCatching { Spine4ContentProbe.frameParts(probe, alphaOf) }
+                    .getOrDefault(emptyList())
+                if (parts.isNotEmpty()) {
+                    val namesOf: (Int) -> PartNames = { index ->
+                        val slots = probe.slots
+                        if (index in 0 until slots.size) {
+                            val sl = slots[index]
+                            PartNames(sl.data.name, sl.appliedPose.attachment?.name)
+                        } else {
+                            PartNames(null, null)
+                        }
+                    }
+                    contentBox = FrameBoxSelector.select(parts, namesOf)
+                        ?: ContentBoxTrimmer.trim(parts)
+                }
+            }
+            if (contentBox != null && contentBox.isUsable) {
+                frames += Spine4FramingSampler.Box(
+                    left = contentBox.left,
+                    bottom = contentBox.bottom,
+                    width = contentBox.width,
+                    height = contentBox.height
+                )
+            } else {
+                offset.setZero()
+                size.setZero()
+                runCatching { probe.getBounds(offset, size, FloatArray()) }
+                frames += Spine4FramingSampler.Box(
+                    left = offset.x,
+                    bottom = offset.y,
+                    width = size.x,
+                    height = size.y
+                )
+            }
         }
         // 复位真实实例：采样期间没有动过它，但 counter 归零能保证首帧从干净状态开始
         liveSkeleton.setupPose()
@@ -631,6 +693,40 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
             } 画布=${data.width.toInt()}x${data.height.toInt()}"
         )
         return frames
+    }
+
+    /**
+     * 悬浮窗触摸命中：世界坐标下的逐部件可见性判断（与 3.8 的 [SpineHitTest] 同口径）。
+     * 没有 regionAlpha（动态皮肤）时退回几何包围盒。
+     */
+    fun isContentTouch(viewX: Float, viewY: Float): Boolean {
+        val active = layers
+        if (active.isEmpty() || viewHeight <= 0) return false
+        val worldX = viewX
+        val worldY = viewHeight - viewY
+        var reliable = false
+        for (layer in active) {
+            if (layer.regionAlpha.isEmpty()) continue
+            reliable = true
+            val alphaOf: (String?, String?) -> RegionAlpha = { name, path ->
+                layer.regionAlpha[name ?: ""] ?: layer.regionAlpha[path ?: ""] ?: RegionAlpha.FULL
+            }
+            if (Spine4ContentProbe.hit(layer.skeleton, worldX, worldY, alphaOf)) return true
+        }
+        if (reliable) return false
+        val offset = Vector2()
+        val size = Vector2()
+        for (layer in active) {
+            runCatching {
+                offset.setZero()
+                size.setZero()
+                layer.skeleton.getBounds(offset, size, FloatArray())
+                if (worldX >= offset.x && worldX <= offset.x + size.x &&
+                    worldY >= offset.y && worldY <= offset.y + size.y
+                ) return true
+            }
+        }
+        return false
     }
 
     private fun playRandomAction() {
@@ -674,6 +770,13 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!touchEnabled) return false
+        // 悬浮窗常驻场景（非查看器）：先按真实部件命中，透明空隙/四角不消费 DOWN，
+        // 让事件继续穿透到下层应用（与 3.8 路径一致）。
+        if (!panZoomEnabled && event.actionMasked == MotionEvent.ACTION_DOWN &&
+            !isContentTouch(event.x, event.y)
+        ) {
+            return false
+        }
         scaleDetector.onTouchEvent(event)
         gestureDetector.onTouchEvent(event)
         when (event.actionMasked) {
@@ -688,7 +791,7 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
                 val dy = event.y - lastTouchY
                 lastTouchX = event.x
                 lastTouchY = event.y
-                if (panZoomEnabled) {
+                if (panZoomEnabled && event.pointerCount == 1 && !scaleDetector.isInProgress) {
                     panX += dx
                     // 屏幕 y 向下、世界 y 向上 → 取负
                     panY -= dy
@@ -699,6 +802,12 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
                     }
                     onDrag?.invoke(dx, dy)
                 }
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
+                // 指针数量变化时重置基准点，避免双指缩放结束瞬间跳一下。
+                lastTouchX = event.x
+                lastTouchY = event.y
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -772,16 +881,18 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
         // 直接叠着画就是游戏里的画面。skeleton / projectionMatrix 两条渲染路径分别设置，
         // 同一 batch 可以连续 draw 多个 skeleton。
         for (layer in activeLayers) {
-            layer.state.update(delta)
-            layer.state.apply(layer.skeleton)
-            layer.skeleton.updateWorldTransform(Physics.update)
+            // Spine 4.x 的根变换在 updateWorldTransform 时被烘焙进骨骼世界坐标；
+            // 必须在 updateWorldTransform **之前**设置缩放/位置/颜色。旧代码先 update
+            // 再 setScale/setPosition，拖动/缩放时整个模型慢一帧，首帧还会停在原点。
             layer.skeleton.setScale(fit, fit)
-            // 每层各自的绘图原点（画布坐标系不同），再统一减去取景中心
             layer.skeleton.setPosition(
                 viewWidth / 2f + panX - contentCenterX * fit,
                 viewHeight / 2f + panY - contentCenterY * fit
             )
             layer.skeleton.color.a = alpha
+            layer.state.update(delta)
+            layer.state.apply(layer.skeleton)
+            layer.skeleton.updateWorldTransform(Physics.update)
             rendererInstance(batchInstance, layer)
         }
         batchInstance.end()
@@ -789,11 +900,10 @@ private class Spine4GlView(context: Context) : GLSurfaceView(context), GLSurface
 
     /** 用一个共享的 SkeletonRenderer 逐层 draw（预乘约定与导入管线一致） */
     private fun rendererInstance(batch: PolygonSpriteBatch, layer: LayerRuntime) {
-        val r = sharedRenderer ?: SkeletonRenderer().apply {
-            // 导入管线按「直通（非预乘）alpha + 边缘颜色扩散」落盘，
-            // 混合必须用 (SRC_ALPHA, ONE_MINUS_SRC_ALPHA)，否则半透明部件会发灰
-            setPremultipliedAlpha(false)
-        }.also { sharedRenderer = it }
+        val r = sharedRenderer ?: SkeletonRenderer().also { sharedRenderer = it }
+        // 每层按自己的图集声明设置混合（默认直通；pma:true 的自定义资源用预乘）。
+        // 多页/多图层包可能混合两种来源，必须在每次 draw 前设置，不能只在创建时设一次。
+        r.setPremultipliedAlpha(layer.premultipliedAlpha)
         r.draw(batch, layer.skeleton)
     }
 }

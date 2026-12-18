@@ -84,6 +84,9 @@ internal object SpineLayerPolicy {
         return name
     }
 
+    /** 供合成解析器判断「当前候选是否无换装后缀的默认形态」 */
+    internal fun stripVariantSuffix(name: String): String = stripVariant(name)
+
     private val VARIANT_SUFFIXES = listOf("_shophx", "_rw", "_hx", "_doa", "_n")
 
     /** 图层基准名（去掉层标与变体）：`yixian_2T_hx` → `yixian_2` */

@@ -57,6 +57,7 @@ import kotlin.math.roundToInt
 import com.azurlane.blyy.util.ChibiFrameRate
 import com.azurlane.blyy.util.SECRETARY_SD_SCALE_MAX
 import com.azurlane.blyy.util.SECRETARY_SD_SCALE_MIN
+import java.io.File
 
 private const val TAG = "SpineSdView"
 
@@ -111,6 +112,8 @@ private const val MIN_CONTENT_SPAN_RATIO = 0.25f
 fun SpineSdView(
     dirPath: String,
     assetName: String,
+    /** 同皮肤分包目录（B/M/T 例如 zhibojianb + zhibojiant），查看器传入后自动叠加合成 */
+    extraLayerDirs: List<String> = emptyList(),
     modifier: Modifier = Modifier,
     scaleMultiplier: Float = 1f,
     /** 触摸交互开关（false=触摸穿透，应用内场景使用；系统悬浮窗场景保持默认 true） */
@@ -169,6 +172,7 @@ fun SpineSdView(
         Spine4SdView(
             dirPath = dirPath,
             assetName = assetName,
+            extraLayerDirs = extraLayerDirs,
             modifier = modifier,
             scaleMultiplier = scaleMultiplier,
             touchEnabled = touchEnabled,
@@ -193,6 +197,7 @@ fun SpineSdView(
     // 新方案：update 中检测变化，调用 reloadAsset 在 GL 线程热重载 Spine 资源（~20ms，无闪烁）
     var lastDirPath by remember { mutableStateOf(dirPath) }
     var lastAssetName by remember { mutableStateOf(assetName) }
+    var lastExtraLayerDirs by remember { mutableStateOf(extraLayerDirs) }
     var lastResetSignal by remember { mutableStateOf(resetSignal) }
 
     val viewRef = remember { mutableStateOf<SpineSdGlSurfaceView?>(null) }
@@ -203,6 +208,7 @@ fun SpineSdView(
                 ctx = ctx,
                 dirPath = dirPath,
                 assetName = assetName,
+                extraLayerDirs = extraLayerDirs,
                 scaleMultiplier = scaleMultiplier,
                 touchEnabled = touchEnabled,
                 onTap = onTap,
@@ -229,10 +235,13 @@ fun SpineSdView(
             // 回调引用可能随重组变化（lambda 捕获了外部状态），保持最新
             view.onContentAspect = onContentAspect
             // 检测 Spine 资源路径变化（切换皮肤）：热重载，不重建 GLSurfaceView
-            if (dirPath != lastDirPath || assetName != lastAssetName) {
+            if (dirPath != lastDirPath || assetName != lastAssetName ||
+                extraLayerDirs != lastExtraLayerDirs
+            ) {
                 lastDirPath = dirPath
                 lastAssetName = assetName
-                view.reloadAsset(dirPath, assetName)
+                lastExtraLayerDirs = extraLayerDirs
+                view.reloadAsset(dirPath, assetName, extraLayerDirs)
             }
             // 复位：切回初始平移/缩放（查看器「适应屏幕」按钮）
             if (resetSignal != lastResetSignal) {
@@ -278,6 +287,7 @@ private class SpineSdGlSurfaceView(
     ctx: Context,
     dirPath: String,
     assetName: String,
+    extraLayerDirs: List<String>,
     scaleMultiplier: Float,
     touchEnabled: Boolean,
     private val onTap: (() -> Unit)?,
@@ -445,6 +455,7 @@ private class SpineSdGlSurfaceView(
         context.applicationContext,
         dirPath,
         assetName,
+        extraLayerDirs,
         scaleProvider = { scaleMultiplier },
         viewSizeProvider = { liveWidth to liveHeight },
         zoomProvider = { zoom },
@@ -490,8 +501,12 @@ private class SpineSdGlSurfaceView(
      * 在 GL 线程执行 [SpineRenderer.reloadAsset]，复用现有 GLSurfaceView / EGL context，
      * 仅重新加载 Spine 三件套资源，避免重建 GLSurfaceView 的开销（EGL context 重建 ~100ms）。
      */
-    fun reloadAsset(newDirPath: String, newAssetName: String) {
-        queueEvent { spineRenderer.reloadAsset(newDirPath, newAssetName) }
+    fun reloadAsset(
+        newDirPath: String,
+        newAssetName: String,
+        newExtraLayerDirs: List<String>
+    ) {
+        queueEvent { spineRenderer.reloadAsset(newDirPath, newAssetName, newExtraLayerDirs) }
     }
 
     init {
@@ -592,6 +607,16 @@ private class SpineSdGlSurfaceView(
         val doubleTapDetector = GestureDetector(
             context,
             object : GestureDetector.SimpleOnGestureListener() {
+                // GestureDetector 约定：onDown 必须返回 true，否则后续双击/单击都不会派发。
+                override fun onDown(e: MotionEvent): Boolean = true
+
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    // 查看器模式（panZoomEnabled）此前吞掉了所有点击，用户点动态皮肤/小人没反应。
+                    // 与 4.x 路径统一：不拖动、不缩放时单击仍可随机播放一条互动动作。
+                    queueEvent { spineRenderer.triggerRandomAction() }
+                    return true
+                }
+
                 override fun onDoubleTap(e: MotionEvent): Boolean {
                     resetTransform()
                     return true
@@ -784,6 +809,7 @@ private class SpineRenderer(
     private val appContext: Context,
     dirPath: String,
     assetName: String,
+    extraLayerDirs: List<String>,
     /** 缩放倍率提供者：每帧调用读取最新值，支持运行时动态调整（如用户在设置面板拖动滑块） */
     private val scaleProvider: () -> Float,
     /**
@@ -828,6 +854,8 @@ private class SpineRenderer(
     @Volatile private var currentDirPath: String = dirPath
     /** 当前 Spine 资源三件套主名（@Volatile 支持 GL 线程热重载时读取最新值） */
     @Volatile private var currentAssetName: String = assetName
+    /** 当前同皮肤分包目录（B/T 分包合成用；GL 线程热重载时读取） */
+    @Volatile private var currentExtraLayerDirs: List<String> = extraLayerDirs
     /**
      * 一次性建好、整体替换的资源快照。
      *
@@ -848,6 +876,36 @@ private class SpineRenderer(
 
     /** 当前生效的资源（null = 尚未加载成功）。渲染循环只读它，不读零散字段。 */
     @Volatile private var installed: InstalledAsset? = null
+
+    /**
+     * 3.8 多图层/分包动态皮肤的一套图层运行时。
+     *
+     * `zhibojianB`（背景）与 `zhibojianT`（人物）可能分散在两个目录，各自有独立的
+     * `.skel/.atlas/页 PNG/AnimationState`。3.8 以前只画一套骨骼，因此只显示其中一半。
+     */
+    private data class Layer38Asset(
+        val dirPath: String,
+        val name: String,
+        val layer: SpineLayerPolicy.Layer,
+        val atlas: TextureAtlas,
+        val data: SkeletonData,
+        val skeleton: Skeleton,
+        val state: AnimationState,
+        val premultipliedAlpha: Boolean,
+        val idle: String?
+    )
+
+    /** 3.8 多图层快照：与单骨骼 [InstalledAsset] 互斥，二者任一时刻只有一份生效。 */
+    private data class LayeredInstalled(
+        val layers: List<Layer38Asset>,
+        val renderer: SkeletonRenderer,
+        val batch: PolygonSpriteBatch
+    )
+
+    @Volatile private var layeredInstalled: LayeredInstalled? = null
+
+    /** 多图层点击动作的解锁时间（动作结束自动回到 idle；到点解锁避免永久禁用点击） */
+    @Volatile private var layeredActionEndNs: Long = 0L
 
     // 以下五个只是 [installed] 的只读投影：保留原有调用点（onDrawFrame 等）不改，
     // 但**不存在独立赋值** —— 想改其中任何一个都必须整体替换 [installed]，
@@ -984,129 +1042,6 @@ private class SpineRenderer(
     val boundsInViewport: RectF? get() = _boundsInViewport
 
     /**
-     * 判断图集贴图是否为预乘 alpha（pma）。
-     *
-     * 判定顺序：
-     * 1. `.atlas` 里显式 `pma: true` → 预乘（最权威，Spine 导出器写的就是这个）；
-     * 2. 否则抽样同目录 PNG：预乘贴图的**所有**半透明像素都满足 `RGB <= A`
-     *    （因为颜色已被 alpha 乘过，不可能超过它），直通贴图则普遍存在
-     *    `RGB > A` 的像素（亮色半透明边缘）。
-     *
-     * 实测碧蓝的图集**没有** `pma: true` 声明，抽样结果也显示半透明像素里
-     * 只有 15%~78% 满足 `RGB <= A`（各皮肤差异很大），且大量像素 `RGB > A`
-     * ——这说明贴图是**直通（straight）alpha**，不是预乘。
-     *
-     * 因此判定必须严格（`RGB <= A` 的占比接近 1 才算预乘），默认走直通：
-     * 用 `(SRC_ALPHA, ONE_MINUS_SRC_ALPHA)`。误判成预乘会让整张图偏暗、
-     * 高光发灰；误判成直通则半透明边缘出现亮边。宁可保守也不要把所有皮肤
-     * 都推成预乘。
-     */
-    private fun atlasUsesPremultipliedAlpha(atlasFile: FileHandle, atlas: TextureAtlas): Boolean {
-        val lines = runCatching {
-            atlasFile.readString(Charsets.UTF_8.name()).lineSequence()
-                .map { it.trim() }
-                .toList()
-        }.getOrDefault(emptyList())
-        // 1. 显式声明优先（三态：true/false/未声明）
-        lines.firstOrNull { it.startsWith("pma:", ignoreCase = true) }?.let { line ->
-            val value = line.substringAfter(':').trim().lowercase()
-            if (value == "true") return true
-            if (value == "false") return false
-        }
-
-        // 2. 抽样全部页（多页图集逐页累加，避免只抽第一页误判）
-        val pageNames = lines.filter { it.endsWith(".png", ignoreCase = true) && !it.contains(':') }
-        if (pageNames.isEmpty()) return false
-        var semi = 0
-        var premul = 0
-        var bledGutter = 0
-        var sampled = 0
-        pageNames.forEach { pageName ->
-            val imageFile = atlasFile.parent().child(pageName)
-            if (!imageFile.exists()) return@forEach
-            val sample = runCatching { samplePremultiplied(imageFile) }.getOrNull() ?: return@forEach
-            semi += sample.first
-            premul += sample.second
-            bledGutter += sample.third
-            sampled++
-        }
-        if (semi <= 0) return false
-        val ratio = premul.toFloat() / semi
-        val premultiplied = ratio >= 0.98f
-        Log.i(
-            TAG,
-            "预乘判定: 半透明=$semi 满足RGB<=A=$premul 比例=${
-                String.format(java.util.Locale.US, "%.3f", ratio)
-            } → pma=$premultiplied；已扩散 gutter=$bledGutter 页=$sampled"
-        )
-        // 直通 alpha 下，图集里「全透明且 RGB=0」的 gutter 会被线性过滤插值进轮廓，
-        // 渲染出来就是部件边缘的一圈黑边。导入管线（SPINE >= 5）落盘时会做边缘颜色
-        // 扩散把 gutter 染成邻居色，这类产物不会再命中这里；命中的是旧版本产物，
-        // 提示用户重新导入即可。
-        if (!premultiplied && bledGutter == 0 && semi > 0) {
-            Log.w(
-                TAG,
-                "图集页未做边缘颜色扩散（gutter 全黑）：缩放/过滤时可能出现部件黑边，" +
-                    "重新导入该资源（管线 v5）即可修复"
-            )
-        } else if (!premultiplied) {
-            Log.i(TAG, "图集页已做边缘颜色扩散（非预乘 alpha + 干净的 gutter）")
-        }
-        return premultiplied
-    }
-
-    /**
-     * 抽样统计「半透明像素数」与其中「满足 RGB <= A 的像素数」。
-     *
-     * 不用 `Texture.textureData`：贴图上传后 data 往往已释放（返回 null），
-     * 判定会静默失败。直接读盘上的 PNG 最可靠，且只在加载时执行一次。
-     */
-    /**
-     * @return (半透明像素数, 其中 RGB<=A 的像素数, 全透明但 RGB 明显非黑的像素数)
-     *   第三项用来判断图集是否做过**边缘颜色扩散**（alpha bleed）：扩散过的图集
-     *   在 gutter 里存的是邻居颜色而不是纯黑，线性过滤不会拖出黑边。
-     */
-    private fun samplePremultiplied(imageFile: FileHandle): Triple<Int, Int, Int> {
-        val pixmap = runCatching { com.badlogic.gdx.graphics.Pixmap(imageFile) }.getOrNull()
-            ?: return Triple(0, 0, 0)
-        return try {
-            val width = pixmap.width
-            val height = pixmap.height
-            if (width <= 0 || height <= 0) return Triple(0, 0, 0)
-            val stepX = maxOf(1, width / 128)
-            val stepY = maxOf(1, height / 128)
-            var semi = 0
-            var premul = 0
-            var bled = 0
-            var y = 0
-            while (y < height) {
-                var x = 0
-                while (x < width) {
-                    val rgba = pixmap.getPixel(x, y)
-                    val a = rgba and 0xFF
-                    if (a in 9..246) {
-                        semi++
-                        val r = (rgba ushr 24) and 0xFF
-                        val g = (rgba ushr 16) and 0xFF
-                        val b = (rgba ushr 8) and 0xFF
-                        if (r <= a && g <= a && b <= a) premul++
-                    } else if (a < 8) {
-                        val r = (rgba ushr 24) and 0xFF
-                        val g = (rgba ushr 16) and 0xFF
-                        val b = (rgba ushr 8) and 0xFF
-                        if (r > 4 || g > 4 || b > 4) bled++
-                    }
-                    x += stepX
-                }
-                y += stepY
-            }
-            Triple(semi, premul, bled)
-        } finally {
-            pixmap.dispose()
-        }
-    }
-
-    /**
      * 加载 Spine 三件套资源（.skel + .atlas + .png）。
      *
      * 从 [onSurfaceCreated] 和 [reloadAsset] 调用，在 GL 线程执行。
@@ -1120,20 +1055,271 @@ private class SpineRenderer(
      * 4. 分类动画（idle / action / drag）
      * 5. 创建 PolygonSpriteBatch，默认播放随机 idle 循环
      */
-    private fun loadAsset() {
+    /**
+     * 3.8 多图层 / 分包动态皮肤的加载路径。
+     *
+     * 与单骨骼 [loadAsset] 互斥：全部图层（各自独立的 atlas/skeleton/AnimationState）
+     * 与共享 batch 建好后原子替换；失败释放半成品并保持上一份画面不动。
+     * 取景用全部图层 idle 包围盒的并集（背景与人物同一世界坐标系），保证两层对齐合成。
+     */
+    private fun loadLayeredAsset(sources: List<SpineLayerCandidate>): Boolean {
+        val previousSingle = installed
+        val previousLayered = layeredInstalled
+        val prevPlayingAction = isPlayingAction
+        val prevDragging = isDragging
+        val prevAllAnimations = allAnimationNames
+        val prevActionAnimations = actionAnimationNames
+        val prevIdleOrder = idleCoverageOrder
+        val prevIdleNames = availableIdleNames
+        val prevDragNames = availableDragNames
+        val prevBoundsW = baseBoundsW
+        val prevBoundsH = baseBoundsH
+        val prevOffsetX = baseBoundsOffsetX
+        val prevOffsetY = baseBoundsOffsetY
+        val prevRegionAlpha = regionAlpha
+        val prevHitReliable = hitTestReliable
+        val built = ArrayList<Layer38Asset>(sources.size)
+        var pendingBatch: PolygonSpriteBatch? = null
+        try {
+            for (source in sources) {
+                val atlasFile = resolveAtlasFileForDir(source.dirPath, source.assetName)
+                val skelFile = File(source.dirPath, "${source.assetName}.skel")
+                if (!skelFile.isFile) {
+                    throw java.io.FileNotFoundException("骨骼文件不存在：${skelFile.absolutePath}")
+                }
+                val forcePma = Spine38BlendModeProbe.requiresPremultipliedAlpha(skelFile)
+                val loadedAtlas = SpineAtlasLoader.load(
+                    Gdx.files.absolute(atlasFile.absolutePath),
+                    TAG,
+                    forcePremultipliedAlpha = forcePma
+                )
+                val newAtlas = loadedAtlas.atlas
+                try {
+                    val loader = AtlasAttachmentLoader(newAtlas)
+                    val data = SkeletonBinary(loader).apply { scale = 1f }
+                        .readSkeletonData(Gdx.files.absolute(skelFile.absolutePath))
+                    val skeleton = Skeleton(data).apply {
+                        setToSetupPose()
+                        updateWorldTransform()
+                    }
+                    val names = data.animations.map { it.name }
+                    val durations = data.animations.associate { it.name to it.duration }
+                    val idle = SpineAnimationPolicy.pickIdle(names, durations)
+                    val state = AnimationState(AnimationStateData(data).apply { defaultMix = 0.2f })
+                    idle?.let { state.setAnimation(0, it, true) }
+                    built += Layer38Asset(
+                        dirPath = source.dirPath,
+                        name = source.assetName,
+                        layer = source.layer,
+                        atlas = newAtlas,
+                        data = data,
+                        skeleton = skeleton,
+                        state = state,
+                        premultipliedAlpha = loadedAtlas.premultipliedAlpha,
+                        idle = idle
+                    )
+                } catch (t: Throwable) {
+                    runCatching { newAtlas.dispose() }
+                    throw t
+                }
+            }
+            if (built.isEmpty()) throw IllegalStateException("没有任何可用图层：$currentAssetName")
+
+            // 取景：把每层待机动画采样出来的世界包围盒并起来（B/T 共享同一坐标系）
+            val frames = ArrayList<Spine4FramingSampler.Box>()
+            for (layer in built) {
+                val layerFrames = sampleLayerBounds38(layer)
+                if (layerFrames.isNotEmpty()) {
+                    frames += layerFrames
+                } else {
+                    frames += Spine4FramingSampler.Box(
+                        layer.data.x, layer.data.y, layer.data.width, layer.data.height
+                    )
+                }
+            }
+            val canvasW = built.maxOf { it.data.width }
+            val canvasH = built.maxOf { it.data.height }
+            val rep = Spine4FramingSampler.representative(frames, canvasW, canvasH)
+            val boundsW: Float
+            val boundsH: Float
+            val offsetX: Float
+            val offsetY: Float
+            if (rep != null) {
+                offsetX = rep.left
+                offsetY = rep.bottom
+                boundsW = rep.width.coerceAtLeast(1f)
+                boundsH = rep.height.coerceAtLeast(1f)
+            } else {
+                val framing = Spine4FramingRule.choose(canvasW, canvasH, 0f, 0f)
+                offsetX = 0f
+                offsetY = 0f
+                boundsW = framing.width
+                boundsH = framing.height
+            }
+
+            val interact = built.firstOrNull {
+                it.dirPath == currentDirPath && it.name.equals(currentAssetName, true)
+            } ?: built.firstOrNull { it.name.equals(currentAssetName, true) } ?: built.last()
+            val names = interact.data.animations.map { it.name }
+            val durations = interact.data.animations.associate { it.name to it.duration }
+            val newActions = SpineAnimationPolicy.pickActions(names, durations, interact.idle)
+            val newDrags = SpineAnimationPolicy.pickDrags(names, durations)
+            val newAllAnimations = built.flatMap { layer ->
+                layer.data.animations.map { it.name }
+            }.distinct()
+            val idleList = built.mapNotNull { it.idle }.distinct()
+
+            val newBatch = PolygonSpriteBatch()
+            pendingBatch = newBatch
+            val newRenderer = SkeletonRenderer()
+
+            // 元数据与运行时快照一起切换
+            layeredInstalled = LayeredInstalled(built, newRenderer, newBatch)
+            installed = null
+            layeredActionEndNs = 0L
+            isPlayingAction = false
+            isDragging = false
+            allAnimationNames = newAllAnimations
+            actionAnimationNames = newActions
+            availableIdleNames = idleList
+            idleCoverageOrder = listOfNotNull(interact.idle).ifEmpty { idleList.take(1) }
+            availableDragNames = newDrags
+            baseBoundsOffsetX = offsetX
+            baseBoundsOffsetY = offsetY
+            baseBoundsW = boundsW
+            baseBoundsH = boundsH
+            regionAlpha = emptyMap()
+            hitTestReliable = false
+            lastReportedAspect = 0f
+            reportContentAspect()
+            loadFailed = false
+            lastTimeNs = System.nanoTime()
+            pendingBatch = null
+            // 旧快照到这里才释放
+            if (previousSingle != null) {
+                runCatching { previousSingle.atlas.dispose() }
+                runCatching { previousSingle.batch.dispose() }
+            }
+            if (previousLayered != null) {
+                runCatching { previousLayered.batch.dispose() }
+                previousLayered.layers.forEach { runCatching { it.atlas.dispose() } }
+            }
+            Log.i(
+                TAG,
+                "Loaded layered Spine asset=$currentAssetName layers=" +
+                    built.joinToString { "${it.layer}:${it.name}@${File(it.dirPath).name}" } +
+                    " bounds=${boundsW.toInt()}x${boundsH.toInt()} idle=${interact.idle} " +
+                    "actions=${newActions.size}"
+            )
+            return true
+        } catch (e: Exception) {
+            pendingBatch?.let { runCatching { it.dispose() } }
+            built.forEach { layer -> runCatching { layer.atlas.dispose() } }
+            isPlayingAction = prevPlayingAction
+            isDragging = prevDragging
+            allAnimationNames = prevAllAnimations
+            actionAnimationNames = prevActionAnimations
+            idleCoverageOrder = prevIdleOrder
+            availableIdleNames = prevIdleNames
+            availableDragNames = prevDragNames
+            baseBoundsW = prevBoundsW
+            baseBoundsH = prevBoundsH
+            baseBoundsOffsetX = prevOffsetX
+            baseBoundsOffsetY = prevOffsetY
+            regionAlpha = prevRegionAlpha
+            hitTestReliable = prevHitReliable
+            loadFailed = previousSingle == null && previousLayered == null
+            if (previousSingle != null || previousLayered != null) {
+                lastReportedAspect = 0f
+                reportContentAspect()
+                Log.e(TAG, "Failed to load layered Spine asset=$currentAssetName，已保留上一个资源", e)
+            } else {
+                Log.e(TAG, "Failed to load layered Spine asset=$currentAssetName", e)
+            }
+            return false
+        }
+    }
+
+    private fun resolveAtlasFileForDir(dirPath: String, assetName: String): File {
+        val primary = File(dirPath, "$assetName.atlas")
+        if (primary.isFile) return primary
+        val fallback = File(dirPath, "${File(dirPath).name}.atlas")
+        if (fallback.isFile) return fallback
+        throw java.io.FileNotFoundException(
+            "图集文件不存在：尝试 $assetName.atlas 与 ${fallback.name}，目录=$dirPath"
+        )
+    }
+
+    /** 采样一个 3.8 图层的 idle 世界包围盒（独立 probe，不扰动正在渲染的骨骼） */
+    private fun sampleLayerBounds38(layer: Layer38Asset): List<Spine4FramingSampler.Box> {
+        val idleName = layer.idle ?: return emptyList()
+        val animation = layer.data.animations.firstOrNull { it.name == idleName } ?: return emptyList()
+        val probe = Skeleton(layer.data)
+        val offset = Vector2()
+        val size = Vector2()
+        val temp = FloatArray()
+        val samples = Spine4FramingSampler.SAMPLE_COUNT
+        val frames = ArrayList<Spine4FramingSampler.Box>(samples)
+        for (i in 0 until samples) {
+            val t = if (animation.duration > 0f) animation.duration * i / samples else 0f
+            probe.setToSetupPose()
+            val ok = runCatching {
+                animation.apply(
+                    probe, 0f, t, false, null, 1f,
+                    Animation.MixBlend.first, Animation.MixDirection.`in`
+                )
+                probe.updateWorldTransform()
+                offset.setZero()
+                size.setZero()
+                probe.getBounds(offset, size, temp)
+            }.isSuccess
+            if (!ok) continue
+            frames += Spine4FramingSampler.Box(offset.x, offset.y, size.x, size.y)
+        }
+        layer.skeleton.setToSetupPose()
+        runCatching { layer.state.update(0f) }
+        return frames
+    }
+
+    private fun loadAsset(): Boolean {
+        // 先看是否属于多图层/分包皮肤（B/M/T）。有 2 种以上图层走多骨骼叠加渲染；
+        // 普通单骨骼 SD 小人保持原路径不变。
+        val layerSources = SpineLayerComposer.resolve(
+            currentDirPath,
+            currentAssetName,
+            currentExtraLayerDirs
+        )
+        if (layerSources.size > 1) return loadLayeredAsset(layerSources)
+
         // 【不能先释放再加载】旧实现开头就 atlas?.dispose() + skeleton = null，
         // 而 loadAsset 在 GL 线程执行一次可能要几十~上百毫秒（解 .skel、建纹理、
         // 采样待机边界）。这段时间里 onDrawFrame 看到 skeleton == null 只会清屏，
         // Surface 就是全透明 —— 用户看到的是「切皮肤时闪一下白/黑」。
         // 现在改成：先把新资源完整建好，再原子替换 + 释放旧资源（见下方 swap），
         // 失败时直接抛，旧资源原封不动（连「切坏了变空白」都不会发生）。
-        isPlayingAction = false
-        isDragging = false
-
         // 旧资源快照：加载成功前一律不释放，失败时原样保留（见 catch）
         val previous = installed
+        val previousLayered = layeredInstalled
+        val prevPlayingAction = isPlayingAction
+        val prevDragging = isDragging
+        val prevAllAnimations = allAnimationNames
+        val prevActionAnimations = actionAnimationNames
+        val prevIdleOrder = idleCoverageOrder
+        val prevIdleNames = availableIdleNames
+        val prevDragNames = availableDragNames
+        val prevBoundsW = baseBoundsW
+        val prevBoundsH = baseBoundsH
+        val prevOffsetX = baseBoundsOffsetX
+        val prevOffsetY = baseBoundsOffsetY
+        val prevRegionAlpha = regionAlpha
+        val prevHitReliable = hitTestReliable
+        // 新资源在成功前只暂存在这里；中途抛异常时由 catch 释放，避免纹理/缓冲区泄漏
+        var pendingAtlas: TextureAtlas? = null
+        var pendingBatch: PolygonSpriteBatch? = null
 
         try {
+            isPlayingAction = false
+            isDragging = false
             val skelFile: FileHandle = Gdx.files.absolute("$currentDirPath/$currentAssetName.skel")
             if (!skelFile.exists()) {
                 throw java.io.FileNotFoundException("骨骼文件不存在：$currentDirPath/$currentAssetName.skel")
@@ -1150,7 +1336,16 @@ private class SpineRenderer(
                 )
             }
 
-            val newAtlas = TextureAtlas(atlasFile)
+            // 统一图集加载入口：自动做分区 RGBA 外扩（旧资源无须重新导入也能消除
+            // 透明接缝），并且只按图集 pma 声明决定混合公式，不再做容易误判的像素抽样。
+            val forcePma = Spine38BlendModeProbe.requiresPremultipliedAlpha(
+                File(currentDirPath, "$currentAssetName.skel")
+            )
+            val loadedAtlas = SpineAtlasLoader.load(
+                atlasFile, TAG, forcePremultipliedAlpha = forcePma
+            )
+            val newAtlas = loadedAtlas.atlas
+            pendingAtlas = newAtlas
             // 注意：这里**刻意先不写 atlas 字段**。新 atlas 建好、骨骼图集都还是局部变量；
             // 全部成功后才在末尾一次性换上（原子替换），中途任何一步抛异常都不会让渲染器
             // 看到「skeleton 有值但 atlas 已废」的半成品状态（那会画出空纹理 → 闪）。
@@ -1204,7 +1399,7 @@ private class SpineRenderer(
             }
 
             // 图集不透明像素扫描只做一次：命中测试与内容度量共用同一份结果
-            regionAlpha = runCatching { SpineAtlasAlpha.read(newAtlas) }
+            regionAlpha = runCatching { SpineAtlasAlpha.read(newAtlas, loadedAtlas.pageFiles) }
                 .onFailure { Log.w(TAG, "图集 alpha 扫描失败，回退为整块可见", it) }
                 .getOrDefault(emptyMap())
 
@@ -1326,31 +1521,9 @@ private class SpineRenderer(
                 Log.i(TAG, "Started idle animation: $initialIdle")
             }
 
-            // 【混合模式】约定：**非预乘（直通）alpha**。
-            //
-            // 实测（`banerwei_4` 4096² 页，抽样 512×512）：半透明像素里只有 88.8%
-            // 满足 RGB<=A，低于预乘贴图应有的 ~100%；同时全透明 gutter 的 RGB 全是 0
-            // ——这是直通 alpha 的典型特征（预乘贴图的透明像素本来就是 0，但半透明像素
-            // 必然满足 RGB<=A）。所以默认按直通渲染：`(SRC_ALPHA, ONE_MINUS_SRC_ALPHA)`，
-            // 与导入管线（SPINE >= 5）的落盘约定一致。
-            //
-            // 直通 alpha 的副作用是「gutter 全黑 → 线性过滤时黑边」，这一点由导入侧的
-            // 边缘颜色扩散（[com.azurlane.blyy.util.unity.AlphaBleed]）解决，**不要**
-            // 靠把混合模式改成预乘来躲：那会让所有半透明部件（纱/翅膀/发梢）一起变暗。
-            //
-            // 关键：混合模式**只能**通过 SkeletonRenderer.premultipliedAlpha 设置。
-            // SkeletonRenderer.draw() 每帧都会执行
-            //     batch.setBlendFunction(blendMode.getSource(premultipliedAlpha), blendMode.getDest())
-            // 也就是对自己 batch 的混合函数有完全控制权：
-            //   - premultipliedAlpha = false → (SRC_ALPHA, ONE_MINUS_SRC_ALPHA)
-            //   - premultipliedAlpha = true  → (ONE, ONE_MINUS_SRC_ALPHA)
-            // 只对 batch 调一次 setBlendFunction 是无效的：首帧 draw 会立刻覆盖回去，
-            // 于是「贴图约定」与「实际混合」不一致，半透明部位糊成灰黑硬块。
-            //
-            // 另外 premultipliedAlpha=true 时 SkeletonRenderer 还会把顶点色的 RGB
-            // 预乘 alpha（multiplier = alpha），这正是 pma 图集要求的顶点语义，
-            // 单靠 batch 混合函数无法复现 —— 所以判定结果必须同时喂给 renderer。
-            val premultiplied = atlasUsesPremultipliedAlpha(atlasFile, newAtlas)
+            // 混合约定由图集显式 pma 声明决定（碧蓝资源都没有声明 → 直通 alpha）；
+            // 分区边界已由 SpineAtlasLoader 做 RGBA 外扩，透明接缝不再出现。
+            val premultiplied = loadedAtlas.premultipliedAlpha
             val newRenderer = SkeletonRenderer().apply {
                 premultipliedAlpha = premultiplied
             }
@@ -1364,6 +1537,7 @@ private class SpineRenderer(
                     )
                 }
             }
+            pendingBatch = newBatch
             // ── 原子替换：一次性装好整份资源快照 ──────────────────────────────────
             //
             // `InstalledAsset` 的 5 个字段都是必填参数，漏一个就编译不过 ——
@@ -1376,22 +1550,49 @@ private class SpineRenderer(
                 renderer = newRenderer,
                 batch = newBatch
             )
+            pendingAtlas = null
+            pendingBatch = null
+            layeredInstalled = null
+            layeredActionEndNs = 0L
             // 旧资源到这里才释放（顺序反了会在加载期间露出空帧 → 闪）
             if (previous != null) {
                 runCatching { previous.atlas.dispose() }
                 runCatching { previous.batch.dispose() }
             }
+            if (previousLayered != null) {
+                runCatching { previousLayered.batch.dispose() }
+                previousLayered.layers.forEach { runCatching { it.atlas.dispose() } }
+            }
             loadFailed = false
             lastTimeNs = System.nanoTime()
+            return true
         } catch (e: Exception) {
-            // 回滚：`installed` 只在成功路径被替换，这里它仍是旧值，天然「原封不动」。
-            // 无需逐字段手工恢复 —— 那正是容易漏字段的地方。
-            loadFailed = previous == null
-            if (previous != null) {
+            // 新资源释放；旧资源快照与所有动画/取景/命中元数据一起回滚。
+            pendingBatch?.let { runCatching { it.dispose() } }
+            pendingAtlas?.let { runCatching { it.dispose() } }
+            isPlayingAction = prevPlayingAction
+            isDragging = prevDragging
+            allAnimationNames = prevAllAnimations
+            actionAnimationNames = prevActionAnimations
+            idleCoverageOrder = prevIdleOrder
+            availableIdleNames = prevIdleNames
+            availableDragNames = prevDragNames
+            baseBoundsW = prevBoundsW
+            baseBoundsH = prevBoundsH
+            baseBoundsOffsetX = prevOffsetX
+            baseBoundsOffsetY = prevOffsetY
+            regionAlpha = prevRegionAlpha
+            hitTestReliable = prevHitReliable
+            loadFailed = previous == null && previousLayered == null
+            if (previous != null || previousLayered != null) {
+                // 失败期间可能已把新宽高比上报给悬浮窗；恢复旧资源后把旧比例再发一次
+                lastReportedAspect = 0f
+                reportContentAspect()
                 Log.e(TAG, "Failed to load Spine asset=$currentAssetName，已保留上一个资源", e)
             } else {
                 Log.e(TAG, "Failed to load Spine asset=$currentAssetName", e)
             }
+            return false
         }
     }
 
@@ -1666,12 +1867,28 @@ private class SpineRenderer(
      *
      * 优势：无需重建 EGL context（耗时 ~100ms），仅资源加载（~20ms），皮肤切换几乎无延迟。
      */
-    fun reloadAsset(newDirPath: String, newAssetName: String) {
-        if (newDirPath == currentDirPath && newAssetName == currentAssetName) return
+    fun reloadAsset(
+        newDirPath: String,
+        newAssetName: String,
+        newExtraLayerDirs: List<String> = currentExtraLayerDirs
+    ) {
+        if (newDirPath == currentDirPath && newAssetName == currentAssetName &&
+            newExtraLayerDirs == currentExtraLayerDirs
+        ) return
+        val oldDirPath = currentDirPath
+        val oldAssetName = currentAssetName
+        val oldExtraLayerDirs = currentExtraLayerDirs
         currentDirPath = newDirPath
         currentAssetName = newAssetName
+        currentExtraLayerDirs = newExtraLayerDirs
         loadFailed = false
-        loadAsset()
+        if (!loadAsset()) {
+            // 失败回滚时把路径也还原，避免「旧资源还画着，current 却指向加载失败的新资源」，
+            // 也保证再次切回/重试同一资源不会被 reloadAsset 的 same-path 早退吞掉。
+            currentDirPath = oldDirPath
+            currentAssetName = oldAssetName
+            currentExtraLayerDirs = oldExtraLayerDirs
+        }
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -1721,6 +1938,11 @@ private class SpineRenderer(
 
     override fun onDrawFrame(gl: GL10?) {
         if (loadFailed) return
+        val layered = layeredInstalled
+        if (layered != null) {
+            drawLayered(layered)
+            return
+        }
         val skel = skeleton ?: return
         val state = animState ?: return
         val rend = renderer ?: return
@@ -1750,11 +1972,6 @@ private class SpineRenderer(
         stubGraphics?.updateDeltaTime(delta)
         stubGraphics?.nextFrame()
 
-        // 推进动画并应用到骨骼
-        state.update(delta)
-        state.apply(skel)
-        skel.updateWorldTransform()
-
         // 自适应缩放：把「可见内容」贴边铺满视口（CONTENT_FIT_FILL），再叠加用户倍率与查看器缩放
         val userScale = scaleProvider().coerceIn(SECRETARY_SD_SCALE_MIN, SECRETARY_SD_SCALE_MAX)
         val viewerZoom = zoomProvider().coerceIn(MIN_ZOOM, MAX_ZOOM)
@@ -1777,6 +1994,12 @@ private class SpineRenderer(
         skel.scaleY = scale
         skel.x = vw / 2f - (baseBoundsOffsetX + baseBoundsW / 2f) * scale + panX
         skel.y = vh / 2f - (baseBoundsOffsetY + baseBoundsH / 2f) * scale + panY
+
+        // Spine 3.8 的 Skeleton.x/y/scale 在 updateWorldTransform 时写入根骨骼世界变换；
+        // 必须先设置缩放/位置再 apply/update，否则拖动、缩放和首帧都慢一拍。
+        state.update(delta)
+        state.apply(skel)
+        skel.updateWorldTransform()
 
         // 更新骨骼边界框在 view 坐标系中的位置（Android 坐标系，原点左上、Y 朝下），
         // 供 OnTouchListener 判断触摸点是否落在角色实际范围内（触摸穿透透明区域）。
@@ -1838,6 +2061,63 @@ private class SpineRenderer(
         b.end()
     }
 
+    /** 多图层绘制：背景/中景/人物按同一条时间轴推进，一层绘制失败不影响其它层。 */
+    private fun drawLayered(layered: LayeredInstalled) {
+        val (liveW, liveH) = viewSizeProvider()
+        val vw = if (liveW > 0) liveW else viewWidth
+        val vh = if (liveH > 0) liveH else viewHeight
+        if (vw == 0 || vh == 0) return
+        if (vw != viewWidth || vh != viewHeight) {
+            viewWidth = vw
+            viewHeight = vh
+            stubGraphics?.setSize(vw, vh)
+            Gdx.gl.glViewport(0, 0, vw, vh)
+        }
+        val now = System.nanoTime()
+        val delta = if (lastTimeNs > 0) ((now - lastTimeNs) / 1_000_000_000f).coerceAtMost(0.1f) else 0.016f
+        lastTimeNs = now
+        stubGraphics?.updateDeltaTime(delta)
+        stubGraphics?.nextFrame()
+        if (isPlayingAction && layeredActionEndNs > 0L && now >= layeredActionEndNs) {
+            isPlayingAction = false
+            layeredActionEndNs = 0L
+        }
+
+        val userScale = scaleProvider().coerceIn(SECRETARY_SD_SCALE_MIN, SECRETARY_SD_SCALE_MAX)
+        val viewerZoom = zoomProvider().coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val scale = (min(vw / baseBoundsW, vh / baseBoundsH) * CONTENT_FIT_FILL) * userScale * viewerZoom
+        val (panX, panY) = panProvider()
+        val b = layered.batch
+        b.projectionMatrix.setToOrtho2D(0f, 0f, vw.toFloat(), vh.toFloat())
+
+        val contentAlpha = alphaProvider().coerceIn(0f, 1f)
+        val renderedW = baseBoundsW * scale
+        val renderedH = baseBoundsH * scale
+        val boundsLeft = (vw - renderedW) / 2f + panX
+        val boundsTop = (vh - renderedH) / 2f - panY
+        _boundsInViewport = RectF(boundsLeft, boundsTop, boundsLeft + renderedW, boundsTop + renderedH)
+
+        Gdx.gl.glClearColor(0f, 0f, 0f, 0f)
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
+        if (contentAlpha <= 0.004f) return
+
+        b.begin()
+        for (layer in layered.layers) {
+            val skel = layer.skeleton
+            skel.scaleX = scale
+            skel.scaleY = scale
+            skel.x = vw / 2f - (baseBoundsOffsetX + baseBoundsW / 2f) * scale + panX
+            skel.y = vh / 2f - (baseBoundsOffsetY + baseBoundsH / 2f) * scale + panY
+            layer.state.update(delta)
+            layer.state.apply(layer.skeleton)
+            layer.skeleton.updateWorldTransform()
+            skel.color.a = contentAlpha
+            layered.renderer.premultipliedAlpha = layer.premultipliedAlpha
+            layered.renderer.draw(b, skel)
+        }
+        b.end()
+    }
+
     /**
      * 选一条「形态完整」的待机动画。
      *
@@ -1870,6 +2150,25 @@ private class SpineRenderer(
      */
     fun triggerRandomAction() {
         if (isPlayingAction || isDragging) return
+        val layered = layeredInstalled
+        if (layered != null) {
+            if (actionAnimationNames.isEmpty()) return
+            val actionName = actionAnimationNames.random()
+            var maxDuration = 0f
+            var applied = false
+            for (layer in layered.layers) {
+                val animation = layer.data.animations.firstOrNull { it.name == actionName } ?: continue
+                layer.state.setAnimation(0, actionName, false)
+                layer.idle?.let { layer.state.addAnimation(0, it, true, 0f) }
+                if (animation.duration > maxDuration) maxDuration = animation.duration
+                applied = true
+            }
+            if (!applied) return
+            isPlayingAction = true
+            layeredActionEndNs = System.nanoTime() + (maxDuration * 1_000_000_000f).toLong() + 150_000_000L
+            Log.i(TAG, "Layered action: $actionName (${layered.layers.size} layers, ${maxDuration}s)")
+            return
+        }
         val state = animState ?: return
         if (actionAnimationNames.isEmpty()) return
 
@@ -1921,6 +2220,23 @@ private class SpineRenderer(
      */
     fun triggerDragAnimation() {
         if (isDragging) return
+        val layered = layeredInstalled
+        if (layered != null) {
+            if (availableDragNames.isEmpty()) return
+            val dragName = availableDragNames.first()
+            var applied = false
+            for (layer in layered.layers) {
+                if (layer.data.animations.none { it.name == dragName }) continue
+                layer.state.setAnimation(0, dragName, true)
+                applied = true
+            }
+            if (!applied) return
+            isDragging = true
+            isPlayingAction = false
+            layeredActionEndNs = 0L
+            Log.i(TAG, "Layered drag animation: $dragName (looping)")
+            return
+        }
         val state = animState ?: return
         if (availableDragNames.isEmpty()) {
             Log.i(TAG, "No drag animation available (tuozhuai/drag/move), keeping current animation")
@@ -1943,6 +2259,16 @@ private class SpineRenderer(
      */
     fun returnToIdle() {
         if (!isDragging) return  // 非拖动状态不处理，避免误重置 idle
+        val layered = layeredInstalled
+        if (layered != null) {
+            for (layer in layered.layers) {
+                layer.idle?.let { layer.state.setAnimation(0, it, true) }
+            }
+            isDragging = false
+            isPlayingAction = false
+            layeredActionEndNs = 0L
+            return
+        }
         val state = animState ?: return
         if (availableIdleNames.isEmpty()) {
             isDragging = false

@@ -303,21 +303,30 @@ internal object SpineAtlasAlpha {
     /** 大 region 抽稀采样的目标边长（像素），兼顾精度与耗时 */
     private const val SAMPLE_TARGET = 96
 
-    fun read(atlas: TextureAtlas): Map<String, RegionAlpha> {
+    /**
+     * @param pageFiles 运行时由 [SpineAtlasLoader] 建的「纹理 → 原始页 PNG」映射。
+     *   SpineAtlasLoader 用做过 RGBA 外扩的 Pixmap 上传纹理，`TextureData` 不再是
+     *   FileTextureData；不传这张映射会退回「整块可见」，导致可见内容度量与逐部件
+     *   命中全部失效（控制悬浮窗尺寸/穿透又会变差）。
+     */
+    fun read(
+        atlas: TextureAtlas,
+        pageFiles: Map<com.badlogic.gdx.graphics.Texture, FileHandle> = emptyMap()
+    ): Map<String, RegionAlpha> {
         val result = HashMap<String, RegionAlpha>(atlas.regions.size)
         // 同一张 page 上的 region 只解码一次像素
-        val pageFiles = LinkedHashMap<String, FileHandle?>()
+        val pageFileByKey = LinkedHashMap<String, FileHandle?>()
         val pageRegions = LinkedHashMap<String, MutableList<TextureAtlas.AtlasRegion>>()
         val regions = atlas.regions
         for (i in 0 until regions.size) {
             val region = regions[i]
-            val file = pageFileOf(region)
+            val file = pageFiles[region.texture] ?: pageFileOf(region)
             val key = file?.path() ?: "<none>"
-            if (!pageFiles.containsKey(key)) pageFiles[key] = file
+            if (!pageFileByKey.containsKey(key)) pageFileByKey[key] = file
             pageRegions.getOrPut(key) { mutableListOf() }.add(region)
         }
         for ((key, group) in pageRegions) {
-            val file = pageFiles[key]
+            val file = pageFileByKey[key]
             val pixmap = if (file == null) null else runCatching { Pixmap(file) }.getOrNull()
             if (pixmap == null) {
                 group.forEach { result[it.name] = RegionAlpha.FULL }
@@ -654,7 +663,7 @@ internal object SpineHitTest {
     }
 
     /** 不透明子矩形命中：把点反解到 (u,v) 空间，与 [info] 的范围比较 */
-    private fun pointInSubQuad(v: FloatArray, info: RegionAlpha, x: Float, y: Float): Boolean {
+    internal fun pointInSubQuad(v: FloatArray, info: RegionAlpha, x: Float, y: Float): Boolean {
         // 四边形近似矩形：用两条边做基向量反解参数，再用双线性修正
         val ox = v[0]
         val oy = v[1]

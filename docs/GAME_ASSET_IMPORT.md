@@ -952,3 +952,167 @@ NavHost 从查看器 pop 回来会**重建**本页组合，`remember` 的状态�
 真机验证：搜 `zhaohe` → 点「查看」→ 返回，搜索框仍是 `zhaohe`、结果列表仍是筛后的一条。
 
 [搜索保留-返回后仍筛选.png](screenshots/gameimport/搜索保留-返回后仍筛选.png)
+
+## 17. 「透明接缝」根因与运行时 RGBA 外扩（2026-12-18）
+
+### 17.1 为什么仅做 RGB 扩散仍会看到透明接缝
+
+第 13 节的 `AlphaBleed` 只补透明 gutter 的 **RGB**、刻意保持 `A=0`：
+这能消除线性过滤把黑色平均进轮廓的「黑边」，但消除不了 **透明接缝**。
+
+旧版（管线 v4 及更早）的 Spine 图集页在分区矩形外是 `A=0` 的透明 gutter。
+动态皮肤的网格片在部件交界处，UV 正好落在分区边缘；`GL_LINEAR` 在边界外侧
+取到 alpha=0 的 gutter，与边缘像素做插值时 alpha 被拉低成一条半透明/全透明细线。
+`SpineSdView` 原来还会用「半透明像素里 RGB<=A 的占比 ≥98%」猜测预乘——
+亮色旧皮肤（实测 `aerbien_4` 第二页 99.2%）会被误判成 pma，混合公式也跟着错。
+
+### 17.2 修复：分区 RGBA 整体外扩（无须重新导入）
+
+新增 `ui/components/SpineAtlasRepair.kt`：
+
+- `AtlasGutterRepair.extrude()`：按图集每个分区的 packed 包围盒（`rotate=true` 时宽高互换），
+  把分区四条边与四角的 **RGBA 整体（含 alpha）** 向外复制 2 个纹素到分区外的 gutter；
+  分区内部永不改写、相邻分区不会互相覆盖，重叠 gutter 只由先处理的分区占用。
+  这正是 Spine 编辑器「Bleed」的运行时等价实现。
+- `SpineAtlasLoader`：3.8 与 4.x 共用的唯一图集加载入口。每页 PNG 只解码一次 → RGBA 外扩 →
+  上传 GPU；混合模式只信图集 `pma:true` 声明（碧蓝资源全部直通 alpha），删除容易误判的像素抽样。
+- 旧产物**不重解包、不改磁盘 PNG**，首次查看时在内存中修复后上传，旧资源立即无透明缝。
+- `SpineAtlasAlpha.read` 接收「纹理 → 原页 PNG」映射：纹理由修复后的 Pixmap 上传，不再持有
+  `FileTextureData`，SD 小人的可见内容度量与逐部件命中继续有效。
+
+### 17.3 查看动态资源 / SD 小人的同步优化
+
+- 查看器多骨骼切换条：旧版动态皮肤的 `_hx` 换装、4.x 多骨骼包（B/M/T + 人物变体）可在顶部切换；
+  4.x 选 `T_hx` 时由 `SpineLayerPolicy` 优先用变体替换同一人物层。
+- 4.x 绘制顺序修正：`setScale/setPosition/color.a` 必须在 `updateWorldTransform(Physics.update)`
+  之前设置，否则拖动/缩放慢一帧、首帧停在原点。
+- 4.x 手势：捏合以双指中心为锚点缩放、单指才平移、`GestureDetector.onDown=true` 修复双击复位；
+  查看器单指单击可随机播放互动动作（3.8 与 4.x 一致）。
+- 4.x SD 小人补齐逐部件可见内容度量与命中（`Spine4ContentProbe`）：仅对 `game_assets/char` /
+  `blhx_sd` 资源加载 `regionAlpha`，取景用 80% 分位帧（`representativeForCharacter`），
+  悬浮窗透明空隙/四角不再吞掉下层点击；动态皮肤继续用多图层并集取景。
+- 3.8 热重载失败回滚补齐动画/取景/命中元数据与路径，释放未装上的新 atlas/batch，避免
+  「旧资源还画着、元数据却属于半成品新资源」。
+
+### 17.4 自动化验证
+
+- `AtlasGutterRepairTest`：RGBA 四边/四角外扩、半透明 alpha 原样复制、相邻分区不覆盖、
+  跨边界双线性采样 alpha 不再跌零、越界矩形安全跳过。
+- `Spine4FramingSamplerTest`：SD 小人分位取景不被走位极值帧拉大；多图层并集取景不回归。
+- `:app:testDebugUnitTest` 全量通过；`:app:assembleDebug` 通过。
+- 真机（5f8f6eff）复测由用户手动执行。
+
+## 18. 隐式预乘 alpha（PMA）与人物/背景分包合成（2026-12-18 第二批）
+
+### 18.1 RGBA 外扩后仍出现「透明接缝」的真正原因
+
+继续抽查旧版动态皮肤 PNG 像素发现：`aerbien_4`、`aerbien_42`、`adaerbote_4`、
+`aersasi` 等页面的图集**没有** `pma: true` 声明，但半透明边缘的 RGB 已经被 alpha
+乘过（实测有色半透明像素的 `max(RGB)/A` 中位数仅 0.2~0.57，`max(RGB) <= A+3`
+命中率 99.1%~100%）。这是**隐式预乘 alpha**：
+
+- 渲染侧按直通 alpha 的 `SRC_ALPHA, ONE_MINUS_SRC_ALPHA` 再乘一次 alpha，
+  边缘变暗/半透明变透明，看起来就是轮廓和部件之间一圈「透明接缝」；
+- 旧启发式「全部半透明像素满足 RGB<=A 的占比 ≥98%」把 `aerbien_4` 的 97.8%
+  误判成直通，而单纯关闭启发式又让 `aerbien_42`（99.7%）等绝大多数预乘页
+  走错误混合，因此两版都修不干净。
+
+反例：直通 SD 小人 `2B` 的有色半透明边 `okFraction=0.33`、`median=1.54`；
+黑色线稿边的 RGB≈0，不能参与「是否预乘」的比例统计。
+
+### 18.2 修复：解包与运行期都统一成非预乘（直通）alpha
+
+1. **检测器**（新 `util/unity/PremultipliedAlpha.kt`）：只统计
+   `A∈[16,235] 且 max(RGB)≥24` 的有色半透明像素；满足
+   `okFraction(RGB <= A+3) ≥ 0.98` 且 `median(maxRGB/A) ≤ 0.95` 判定为隐式 PMA。
+   在真机抽出的旧动态皮肤 6 张页上全部命中，`2B` / `gaoxiong` / 绿光效页不误判。
+2. **解包落盘**：
+   - `CompressedTextureDecoder`（ASTC 软件/GL、RGBA32）与 `UnityTextureExtractor`
+     的输出统一用 `ArgbPngWriter.toStraightBitmap()` 声明 `isPremultiplied=false`；
+   - `ArgbPngWriter.write(..., straightenIfPma=true)` 在落盘前检测隐式 PMA 并执行
+     `RGB' = clamp(RGB*255/A)`，alpha 不变；4K 页不再被旧的 8M 像素阈值跳过，
+     `MAX_BLEED_PIXELS` 提到 17M，直通位图原地扩散回写；
+   - `UnityTextureExtractor.extract` 默认启用 `straightenIfPma`，新导入的图集页
+     直接是直通 alpha PNG；
+   - 管线版本升级：`SPINE 6`、`PAINTING 6`、`LOADING_BG 2`、Live2D `EXTRACTOR_VERSION 4`，
+     旧库在资源包列表显示「有更新」，重新导入即生成干净 PNG。
+3. **旧资源的运行期兜底**：`SpineAtlasLoader` 在 RGBA 外扩之前先做同一检测；
+   普通 normal 混合的骨骼命中隐式 PMA 就在内存中非预乘再上传，3.8/4.x 用直通混合
+   （含 Screen/Additive 的骨骼见第 19 节，整本转 PMA）。旧资源不重新导入也能立即
+   消除二次乘 alpha 的暗边/透明缝；重新导入可获得无量化损失的原始精度。
+4. 显式 `pma:true` 图集仍按预乘渲染（渲染器按每层图集声明设置），不做双重翻转。
+
+### 18.3 人物 / 背景分包没有合成
+
+实测 `resource/test/spinepainting/zhibojianb_res` 内只有 `zhibojianB` 骨骼，
+`zhibojiant_res` 内只有 `zhibojianT` 骨骼 —— 同一张动态皮肤的**背景与人物分在
+两个资源包/两个目录**，旧查看器只加载当前一个目录，自然只显示一半。
+
+修复分为三层：
+
+1. **资源归组**（新 `util/gameimport/SpineSkinGrouping.kt`）：按目录 id 尾部单个
+   `B/M/T`（兼容 `zhibojianb` 与 `buleisite_b`、`_t_hx`）提取同基名兄弟目录，
+   按 B → M → T 排序；`2b`/`zhaohe_4`/`aersasi` 不会误配。`GameAssetViewerViewModel`
+   打开动态皮肤时把同组目录通过 `layerDirs` 交给查看器。
+2. **统一图层解析**（新 `ui/components/SpineLayerComposition.kt`）：3.8/4.x 共用；
+   汇总主目录 + 兄弟目录全部可用骨骼，识别出 ≥2 种图层后按 B→M→T 各留一套，
+   优先选中骨骼与无换装后缀默认形态；只有换装变体（`zhaohe_4`+`_hx`）仍只画一套，
+   不会叠成重影。
+3. **3.8 多图层渲染器**（`SpineSdView.kt`）：新增独立 `LayeredInstalled` 快照，
+   每层各建 atlas/skeleton/AnimationState，共用 batch 按 B→M→T 叠画；人物层 idle
+   驱动动作，背景层同时间轴播放；取景取多层 idle 包围盒并集；加载失败整套回滚。
+   4.x 的 `Spine4SdView` 改用统一图层解析器，同样支持跨目录 + 同目录变体。
+
+现在从 `zhibojiant`（人物）或 `zhibojianb`（背景）任意卡片进入，都会把另一层一起
+加载并合成完整场景；日志 `Loaded layered Spine asset=... layers=[BACKGROUND:..., CHARACTER:...]`
+或 `Spine 4.x 加载成功 ... layers=[..., ...]` 可确认。
+
+### 18.4 自动化
+
+- `PremultipliedAlphaTest`：预乘彩边识别与还原、直通亮边、黑色线稿不误判、ARGB/RGBA 两路径。
+- `SpineSkinGroupingTest`：`zhibojianb/t` 归组、下划线/换装后缀、舰名数字不误判。
+- `SpineLayerCompositionTest`：B/T 跨目录叠加、同目录 B/M/T 与 `T_hx` 变体、单骨骼回退。
+- 全量单测与 debug APK 构建通过；真机复测按用户选择手动执行。
+
+## 19. 部分动态皮肤出现亮粉/白色块：Screen 混合模式按直通 alpha 渲染（2026-12-18 第三批）
+
+### 19.1 现象与定位
+
+`xinaoerliang_3`（新奥尔良·深夜的亲密触诊，Spine 4.3.23，3 页图集）在查看器里
+显示器/桌面附近出现一块亮粉/白色、带硬边的织物状色块。解析骨骼与图集：
+
+| 项 | 值 |
+|---|---|
+| 槽位 | `slot[12] beijing_05`，RegionAttachment，四角包围盒约 `(-1911,-129) 1019×1746` |
+| 混合模式 | `BlendMode.screen`（非 normal） |
+| 槽位颜色 | `a=0.38`（`color=ffffff61`），其余 normal 槽多为 `a=1` |
+| 贴图 | 页 2 `beijing_05` 区域 575×756；**RGB 是完整的亮粉心形**，**alpha 是柔和光斑蒙版** |
+
+Spine 4.3.5 的 `BlendMode.screen` 使用 `ONE, ONE_MINUS_SRC_COLOR`，**完全忽略源 alpha**；
+只有纹理本身是预乘 alpha 且 `SkeletonRenderer.pmaColors=true` 时，纹理 RGB 与顶点色
+alpha（0.38）才会先乘进颜色。本工程对直通图集调用 `setPremultipliedAlpha(false)`，
+于是蒙版下的完整亮粉 RGB 被直接 screen 到背景上，形成红圈中的硬边亮块。
+同页 normal 槽若单独改 PMA 也会混合变暗，因此 PMA/直通必须**按骨骼整本统一**。
+
+### 19.2 修复
+
+1. 新增 `ui/components/SpineBlendModeProbe.kt`：
+   - `Spine38BlendModeProbe` / `Spine4BlendModeProbe` 用桩 AttachmentLoader 只解析骨骼，
+     检查 `data.slots.any { blendMode != normal }`（不建纹理、不碰 GL）；实测
+     `xinaoerliang_3.skel` 返回 `requiresPMA=true`。
+2. `SpineAtlasLoader.load(..., forcePremultipliedAlpha = forcePma)`：
+   - 骨骼含 Screen/Additive/Multiply 槽或图集显式 `pma:true` → 整本按 PMA 上传：
+     直通页用 `PremultipliedAlpha.premultiplyInPlace()` 原地 `RGB *= A`，隐式 PMA 页保留
+     原始预乘字节，随后再做 RGBA 分区外扩；
+   - 其余普通骨骼：隐式 PMA 旧页转直通，保持既有直通路径。
+3. 3.8 单骨骼/多图层与 4.x 的 `loadLayer` 都在加载图集前调用对应 Probe，并把
+   `forcePremultipliedAlpha` 传入共用 Loader；渲染器 `premultipliedAlpha` 与
+   `Loaded.premultipliedAlpha` 一致，PMA 下 normal 槽（ONE/ONE_MINUS_SRC_ALPHA）与
+   screen 槽（PMA 因子 + pmaColors 顶点 alpha）同时正确。
+
+### 19.3 验证
+
+- `PremultipliedAlphaTest` 新增直通缓冲原地预乘用例（半透明、零 alpha、全不透明）。
+- `Spine4BlendModeProbe` 在 `xinaoerliang_3.skel` 上判定 `true`；`beijing_05` 槽的
+  `texPage=1`、UV 与图集 `bounds` 对应，排除了跨页/错页绑定。
+- 全量单测与 debug APK 构建通过；模拟器真机画面由用户手动复测。

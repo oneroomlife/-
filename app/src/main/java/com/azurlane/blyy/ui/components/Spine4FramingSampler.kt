@@ -1,5 +1,7 @@
 package com.azurlane.blyy.ui.components
 
+import kotlin.math.roundToInt
+
 /**
  * 4.x 骨骼的取景基准：**多帧采样 + 中位数帧**，与 3.8 实现
  * （`SpineSdView.measureContentBox` → `representativeBox`）同一套思路。
@@ -84,6 +86,49 @@ internal object Spine4FramingSampler {
         // 上限约束：明显超出画布的，按画布收（画布是作者给的安全区）。
         // 单独按轴夹紧、以代表帧中心为锚点 —— 不要「按比例缩另一轴」，
         // 那会在两轴都超限时互相顶回去（曾经因为 coerceAtLeast(median) 反而没缩）。
+        if (canvasWidth > 1f && canvasHeight > 1f) {
+            val maxWidth = canvasWidth * 1.35f
+            val maxHeight = canvasHeight * 1.35f
+            if (width > maxWidth) {
+                val cx = left + width / 2f
+                width = maxWidth
+                left = cx - width / 2f
+            }
+            if (height > maxHeight) {
+                val cy = bottom + height / 2f
+                height = maxHeight
+                bottom = cy - height / 2f
+            }
+        }
+        return Box(left, bottom, width, height)
+    }
+
+    /**
+     * SD 小人专用：取「大多数姿态都装得下」的 80% 分位面积帧 + 四周 6% 余量。
+     *
+     * [representative] 为了动态皮肤的多图层叠加，必须用并集包住背景/人物所有层；
+     * 但 SD 小人的单层 `stand` 里常带走位（`char/2B` 从 431×375 走到 602×580），
+     * 用并集定框会让小人常态被压小。与 3.8 的 `representativeBox(keep=0.8)` 对齐：
+     * 只按分位帧定中心与尺寸，极端走位帧允许略微出框。
+     */
+    fun representativeForCharacter(
+        frames: List<Box>,
+        canvasWidth: Float = 0f,
+        canvasHeight: Float = 0f,
+        marginRatio: Float = MARGIN_RATIO
+    ): Box? {
+        val valid = frames.filter { it.isValid }
+        if (valid.isEmpty()) return null
+        val sorted = valid.sortedBy { it.area }
+        val index = ((sorted.size - 1) * 0.8f).roundToInt().coerceIn(0, sorted.size - 1)
+        val pick = sorted[index]
+        val padX = pick.width * marginRatio
+        val padY = pick.height * marginRatio
+        var left = pick.left - padX
+        var bottom = pick.bottom - padY
+        var width = pick.width + padX * 2f
+        var height = pick.height + padY * 2f
+        // 与 representative 相同：作者画布只做 1.35x 上限约束，防止个别特效把框撑爆。
         if (canvasWidth > 1f && canvasHeight > 1f) {
             val maxWidth = canvasWidth * 1.35f
             val maxHeight = canvasHeight * 1.35f

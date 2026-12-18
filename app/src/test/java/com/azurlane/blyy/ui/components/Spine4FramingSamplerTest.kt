@@ -142,4 +142,22 @@ class Spine4FramingSamplerTest {
         assertEquals(0f, rep.centerY, 0.01f)
         assertEquals(100f, rep.width, 0.01f)
     }
+
+    @Test
+    fun `SD 小人分位取景不被走位帧拉大`() {
+        // 同一组 char-2B stand 实测帧：并集宽 797，80% 分位帧只有 ~470。
+        // 动态皮肤仍用并集包住图层；SD 小人改用分位帧，避免常态被压小。
+        val rep = Spine4FramingSampler.representativeForCharacter(standFrames, 190f, 301f)!!
+        assertEquals("宽应按 80% 分位帧 + 6% 余量，再受画布 1.35x 上限约束", 256.5f, rep.width, 0.6f)
+        assertEquals("高同理", 406.35f, rep.height, 0.8f)
+    }
+
+    @Test
+    fun `SD 小人分位取景在无画布时直接取 80 分位帧`() {
+        val frames = (1..10).map { i -> box(i * 10f, 0f, i * 10f, 100f) }
+        // 面积按 i 单调递增；80 分位 = index round(9*0.8)=7 → i=8, 宽 80
+        val rep = Spine4FramingSampler.representativeForCharacter(frames, marginRatio = 0f)!!
+        assertEquals(80f, rep.width, 0.01f)
+        assertEquals(80f, rep.left, 0.01f)
+    }
 }
